@@ -1,0 +1,103 @@
+/* ==========================================================================
+   Дизайн-токены · sand-production
+   Тёмная инженерная тема: графит + янтарь (песок) + голубой (флюид)
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* Поверхности */
+  --bg-0: #070a0f;
+  --bg-1: #0b1016;
+  --bg-2: #101720;
+  --bg-3: #161f2a;
+  --bg-4: #1d2835;
+  --bg-glass: rgba(16, 23, 32, 0.72);
+
+  /* Линии */
+  --line: rgba(148, 163, 184, 0.12);
+  --line-2: rgba(148, 163, 184, 0.2);
+  --line-3: rgba(148, 163, 184, 0.32);
+
+  /* Текст */
+  --text-1: #e9eff6;
+  --text-2: #a8b7c7;
+  --text-3: #72859a;
+  --text-inverse: #17110a;
+
+  /* Акценты */
+  --sand-300: #f8d08a;
+  --sand-400: #f2b84b;
+  --sand-500: #df9a2c;
+  --sand-600: #b97a1c;
+  --flow-300: #7dd3fc;
+  --flow-400: #38bdf8;
+  --flow-500: #0ea5e9;
+
+  /* Статусы */
+  --ok: #34d399;
+  --ok-bg: rgba(52, 211, 153, 0.12);
+  --warn: #fbbf24;
+  --warn-bg: rgba(251, 191, 36, 0.12);
+  --bad: #f87171;
+  --bad-bg: rgba(248, 113, 113, 0.12);
+  --info: #60a5fa;
+  --info-bg: rgba(96, 165, 250, 0.12);
+  --neutral: #94a3b8;
+  --neutral-bg: rgba(148, 163, 184, 0.12);
+
+  /* Графики */
+  --chart-1: #38bdf8;
+  --chart-2: #f2b84b;
+  --chart-3: #a78bfa;
+  --chart-4: #34d399;
+  --chart-5: #fb7185;
+  --chart-6: #fb923c;
+
+  /* Типографика */
+  --font-sans: "Inter", "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.75rem;
+  --fs-3xl: clamp(1.85rem, 3vw, 2.5rem);
+  --fs-display: clamp(2.35rem, 4.5vw, 3.85rem);
+
+  /* Отступы (шаг 4px) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+  --sp-24: 96px;
+
+  /* Скругления */
+  --r-1: 6px;
+  --r-2: 10px;
+  --r-3: 14px;
+  --r-4: 20px;
+  --r-full: 999px;
+
+  /* Тени */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 10px 30px -12px rgba(0, 0, 0, 0.65);
+  --shadow-3: 0 30px 80px -24px rgba(0, 0, 0, 0.8);
+  --glow-sand: 0 0 0 1px rgba(242, 184, 75, 0.3), 0 12px 40px -12px rgba(242, 184, 75, 0.4);
+
+  /* Размеры */
+  --container: 1240px;
+  --header-h: 68px;
+  --sidebar-w: 280px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

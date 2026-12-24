@@ -1,0 +1,17 @@
+# Файл для VPS: docker compose up -d
+# Переменные читаются из .env рядом с файлом (создаётся при деплое из GitHub Actions).
+
+services:
+  front:
+    image: sand-production-front:${IMAGE_TAG:-latest}
+    container_name: sand-production-front
+    restart: unless-stopped
+    ports:
+      - '${FRONT_PORT:-80}:80'
+    environment:
+      # Адрес backend без завершающего слэша, например http://backend:8080
+      BACKEND_URL: ${BACKEND_URL:-http://host.docker.internal:8080}
+      NGINX_ENVSUBST_FILTER: BACKEND_URL
+    extra_hosts:
+      # Позволяет обращаться к backend на хосте, если он запущен вне Docker.
+      - 'host.docker.internal:host-gateway'
