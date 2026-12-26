@@ -184,8 +184,8 @@ docker compose ps
 
 Workflow `.github/workflows/ci-cd.yml`:
 
-- **push в `main` и pull request** — установка зависимостей, проверка типов, сборка;
-  для `push` дополнительно собирается Docker-образ и публикуется на VPS;
+- **push в `main` или `develop` и pull request** — установка зависимостей, проверка
+  типов, сборка; для `push` дополнительно собирается Docker-образ и публикуется на VPS;
 - **workflow_dispatch** — ручной запуск; флажок «Опубликовать на VPS» и
   «Собрать с моками».
 
@@ -224,7 +224,7 @@ sudo chown "$USER":"$USER" /opt/sand-production-front
 
 #### Запуск
 
-- автоматически — при пуше в `main`;
+- автоматически — при пуше в `main` или `develop`;
 - вручную — вкладка **Actions** → **CI/CD** → **Run workflow**.
 
 Откат: на VPS выполнить `docker compose down`, загрузить предыдущий образ
