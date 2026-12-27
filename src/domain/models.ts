@@ -8,6 +8,9 @@
 import type {
   CalculationStatus,
   DbfMethod,
+  FailureCalculation,
+  FailureParams,
+  FailureSnapshot,
   FiltrationCalculation,
   FiltrationParams,
   FiltrationSnapshot,
@@ -70,7 +73,7 @@ export function d50Of(params: ParamsSet | null | undefined): number | null {
 }
 
 /** Координаты ячеек фильтрации, мм (от лица фильтра или радиус). */
-export function cellsOf(params: ParamsSet | null | undefined, method: DbfMethod): number[] {
+export function cellsOf(params: ParamsSet | null | undefined, method: DbfMethod | null): number[] {
   const filtrationSteps = params?.filtrationSteps ?? 10
   const layerThickness = params?.layerThicknessMeters ?? 0.05
   const faceRadius = params?.faceRadiusMm ?? 100
@@ -86,7 +89,7 @@ export function cellsOf(params: ParamsSet | null | undefined, method: DbfMethod)
 /* Расчёты                                                                 */
 /* ---------------------------------------------------------------------- */
 
-export type RunType = 'filtration' | 'integrated'
+export type RunType = 'filtration' | 'integrated' | 'failure'
 
 export interface FiltrationSnapshotView {
   time: number
@@ -138,7 +141,8 @@ export interface ProjectRun {
   paramsId: number
   label: string
   status: CalculationStatus
-  method: DbfMethod
+  /** Постановка фильтрации; у расчёта геомеханики отсутствует. */
+  method: DbfMethod | null
   cakeEnabled: boolean
   createdAt: string
   startedAt: string | null
@@ -148,6 +152,7 @@ export interface ProjectRun {
   errorMessage: string | null
   filtration: FiltrationCalculation | null
   integrated: IntegratedRun | null
+  failure: FailureCalculation | null
 }
 
 function wallClock(startedAt: string | null, finishedAt: string | null): number | null {
@@ -174,7 +179,8 @@ export function toFiltrationRun(calc: FiltrationCalculation, params: ParamsSet |
     progress: calc.progress ?? (calc.status === 'COMPLETED' ? 1 : 0),
     errorMessage: calc.errorMessage,
     filtration: calc,
-    integrated: null
+    integrated: null,
+    failure: null
   }
 }
 
@@ -197,7 +203,60 @@ export function toIntegratedRun(run: IntegratedRun, params: ParamsSet | undefine
     progress: run.status === 'COMPLETED' ? 1 : 0,
     errorMessage: run.errorMessage,
     filtration: null,
-    integrated: run
+    integrated: run,
+    failure: null
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* Геомеханика: разрушение ПЗП                                             */
+/* ---------------------------------------------------------------------- */
+
+export interface FailureResult {
+  requestedEndTime: number
+  timeStep: number
+  /** Время начала разрушения t_start, с. */
+  startTime: number | null
+  /** Итоговый радиус зоны разрушения R, м. */
+  finalRadius: number | null
+  /** Массовая доля песка в продукте Q_s. */
+  sandConcentration: number | null
+  steps: number | null
+  snapshots: FailureSnapshot[]
+}
+
+export function toFailureRun(calc: FailureCalculation, params: FailureParams | undefined): ProjectRun {
+  return {
+    id: calc.id,
+    type: 'failure',
+    wellId: calc.wellId ?? null,
+    paramsId: calc.paramsId,
+    label: params ? `${params.name} · до ${round(calc.requestedEndTime, 0)} с` : `до ${round(calc.requestedEndTime, 0)} с`,
+    status: calc.status,
+    method: null,
+    cakeEnabled: false,
+    createdAt: calc.createdAt,
+    startedAt: calc.startedAt,
+    finishedAt: calc.finishedAt,
+    wallClockSeconds: wallClock(calc.startedAt, calc.finishedAt),
+    progress: calc.status === 'COMPLETED' ? 1 : 0,
+    errorMessage: calc.errorMessage,
+    filtration: null,
+    integrated: null,
+    failure: calc
+  }
+}
+
+export function toFailureResult(calc: FailureCalculation, snapshots: FailureSnapshot[] | null): FailureResult | null {
+  if (calc.status !== 'COMPLETED') return null
+  return {
+    requestedEndTime: calc.requestedEndTime,
+    timeStep: calc.timeStep,
+    startTime: calc.startTime,
+    finalRadius: calc.finalRadius,
+    sandConcentration: calc.sandConcentration,
+    steps: calc.steps,
+    snapshots: snapshots ?? []
   }
 }
 

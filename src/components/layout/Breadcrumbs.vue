@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { DEFAULT_SECTION, sectionById } from '@/constants/sections'
+import { DEFAULT_SECTION, sectionById, sectionKey } from '@/constants/sections'
 import { useProjectsStore } from '@/stores/projects'
 
 const route = useRoute()
@@ -15,7 +15,9 @@ const project = computed(() => (projectId.value ? projects.projectById(projectId
 
 const runId = computed(() => (route.params.runId ? Number(route.params.runId) : null))
 const run = computed(() =>
-  projectId.value && runId.value ? projects.runById(projectId.value, runId.value) : undefined
+  projectId.value && runId.value
+    ? projects.runById(projectId.value, runId.value, sectionKey(String(route.params.section)))
+    : undefined
 )
 </script>
 

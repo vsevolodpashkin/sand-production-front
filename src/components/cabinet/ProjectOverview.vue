@@ -5,7 +5,7 @@ import RunsTable from '@/components/cabinet/RunsTable.vue'
 import SpChart from '@/components/charts/SpChart.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import KpiItem from '@/components/ui/KpiItem.vue'
-import { completedRuns, d50Of, type FiltrationResult, type IntegratedResult, type ParamsSet, type Project, type ProjectRun } from '@/domain/models'
+import { completedRuns, d50Of, type IntegratedResult, type ParamsSet, type Project, type ProjectRun } from '@/domain/models'
 import { d50Text } from '@/domain/projectMeta'
 import { useProjectsStore } from '@/stores/projects'
 import type { ChartSpec } from '@/utils/charts/engine'
@@ -29,10 +29,6 @@ const recent = computed(() =>
   [...props.runs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5)
 )
 
-function resultOf(run: ProjectRun): FiltrationResult | IntegratedResult | null {
-  return projects.resultOf(run)
-}
-
 watch(
   done,
   (runs) => {
@@ -42,7 +38,6 @@ watch(
 )
 
 const firstDone = computed(() => done.value[0] ?? null)
-const firstResult = computed(() => (firstDone.value ? resultOf(firstDone.value) : null))
 
 /* ---------------------------------------------------------------------- */
 /* Показатели                                                              */
@@ -51,7 +46,7 @@ const firstResult = computed(() => (firstDone.value ? resultOf(firstDone.value) 
 const seriesStats = computed(() => {
   if (props.project.kind !== 'series' || !done.value.length) return null
   const withResult = done.value
-    .map((run) => ({ run, result: resultOf(run) as IntegratedResult | null }))
+    .map((run) => ({ run, result: projects.integratedResultOf(run) }))
     .filter((item): item is { run: ProjectRun; result: IntegratedResult } => !!item.result && item.result.filledPercent !== null)
   if (!withResult.length) return null
   const sorted = [...withResult].sort((a, b) => (a.result.filledPercent ?? 0) - (b.result.filledPercent ?? 0))
@@ -61,8 +56,8 @@ const seriesStats = computed(() => {
 
 const filtrationStats = computed(() => {
   const run = firstDone.value
-  const result = firstResult.value
-  if (!run || !result || !('snapshots' in result)) return null
+  const result = run ? projects.filtrationResultOf(run) : null
+  if (!run || !result) return null
   return { run, result }
 })
 
@@ -73,7 +68,7 @@ const filtrationStats = computed(() => {
 const chartSpec = computed<ChartSpec | null>(() => {
   if (props.project.kind === 'series') {
     const items = done.value
-      .map((run) => ({ run, result: resultOf(run) as IntegratedResult | null }))
+      .map((run) => ({ run, result: projects.integratedResultOf(run) }))
       .filter((item): item is { run: ProjectRun; result: IntegratedResult } => !!item.result && item.result.filledPercent !== null)
     if (!items.length) return null
     return {

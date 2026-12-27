@@ -43,13 +43,14 @@ watch(
   }
 )
 
-/** Поиск из шапки: переводит на список проектов раздела «Фильтры». */
+/** Поиск из шапки: переводит на список проектов текущего раздела. */
 function onSearch(): void {
   const query = search.value ? { q: search.value } : {}
-  if (route.name === 'section' && route.params.section === DEFAULT_SECTION) {
-    router.replace({ name: 'section', params: { section: DEFAULT_SECTION }, query })
+  const section = typeof route.params.section === 'string' ? route.params.section : DEFAULT_SECTION
+  if (route.name === 'section' && route.params.section === section) {
+    router.replace({ name: 'section', params: { section }, query })
   } else {
-    router.push({ name: 'section', params: { section: DEFAULT_SECTION }, query })
+    router.push({ name: 'section', params: { section }, query })
   }
 }
 

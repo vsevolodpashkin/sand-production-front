@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AppModal from '@/components/ui/AppModal.vue'
 import { ApiRequestError } from '@/api/client'
+import { sectionById, type SectionKey } from '@/constants/sections'
 import { useProjectsStore } from '@/stores/projects'
 import { useToastStore } from '@/stores/toasts'
 
-const props = defineProps<{ open: boolean }>()
+const props = withDefaults(defineProps<{ open: boolean; section?: SectionKey }>(), { section: 'filters' })
+
+const sectionName = computed(() => sectionById(props.section)?.name ?? 'Фильтры')
 const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
@@ -54,11 +57,11 @@ async function submit(): Promise<void> {
       name: form.name.trim(),
       field: form.field.trim(),
       description: form.description.trim() || undefined,
-      withReference: form.withReference
+      withReference: props.section === 'filters' && form.withReference
     })
     toasts.push(`Проект «${project.name}» создан`, 'folder')
     emit('close')
-    await router.push({ name: 'project', params: { section: 'filters', projectId: project.id } })
+    await router.push({ name: 'project', params: { section: props.section, projectId: project.id } })
   } catch (error) {
     errors.form = error instanceof ApiRequestError ? error.message : 'Не удалось создать проект'
   } finally {
@@ -70,7 +73,7 @@ async function submit(): Promise<void> {
 <template>
   <AppModal :open="open" labelled-by="new-project-title" @close="emit('close')">
     <div class="modal-head">
-      <span class="eyebrow">Раздел «Фильтры»</span>
+      <span class="eyebrow">Раздел «{{ sectionName }}»</span>
       <h2 id="new-project-title">Новый проект</h2>
       <p>Проект объединяет наборы начальных данных и расчёты. Набор параметров можно добавить позже.</p>
     </div>
@@ -117,7 +120,7 @@ async function submit(): Promise<void> {
         />
       </div>
 
-      <label class="checkbox">
+      <label v-if="section === 'filters'" class="checkbox">
         <input v-model="form.withReference" type="checkbox" id="new-project-ref" />
         Добавить эталонный набор начальных данных (Main.xls)
       </label>

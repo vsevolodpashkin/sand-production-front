@@ -60,6 +60,13 @@
 (`src/stores/links.ts`). Существующие на backend данные без `wellId` в проектах
 не отображаются — на странице проектов показывается предупреждение.
 
+**Сделано для геомеханики:** привязка `/failure/*` реализована на backend —
+`wellId` в `FailureParamsRequest`/`FailureParamsResponse` и
+`FailureCalculationResponse`, фильтр `?wellId=` в обоих списках. Раздел
+«Геомеханика» работает с серверной привязкой; локальная привязка остаётся
+только запасным вариантом. Для фильтрации и интегрированных расчётов пункт
+по-прежнему актуален.
+
 ---
 
 ## 3. Проект (скважина): описание, тип, изменение (P1)
@@ -188,5 +195,10 @@ bean-валидации (`400`) и `NotFoundException` (`404`), а тело `500
   `GET /api/v1/integrated/calculate/{id}/snapshots`;
 - `GET /api/v1/wellbore-filling/params/{id}` — высота забоя для интегрированных расчётов.
 
-Не используются: `DELETE /api/v1/wells/{id}`, эндпоинты `/failure/*`,
-`POST /api/v1/integrated/calculate`, `/actuator/*`.
+Раздел «Геомеханика» (реализован в этой версии):
+
+- `GET /api/v1/failure/params`, `POST /api/v1/failure/params`, `GET /api/v1/failure/params/{id}`;
+- `GET /api/v1/failure/calculate`, `POST /api/v1/failure/calculate`,
+  `GET /api/v1/failure/calculate/{id}`, `GET /api/v1/failure/calculate/{id}/snapshots`.
+
+Не используются: `DELETE /api/v1/wells/{id}`, `POST /api/v1/integrated/calculate`, `/actuator/*`.

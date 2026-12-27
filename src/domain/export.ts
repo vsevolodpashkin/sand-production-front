@@ -3,7 +3,15 @@
  * Названия столбцов и порядок — как в макете.
  */
 
-import { cellsOf, d50Of, type FiltrationResult, type IntegratedResult, type ParamsSet, type ProjectRun } from '@/domain/models'
+import {
+  cellsOf,
+  d50Of,
+  type FailureResult,
+  type FiltrationResult,
+  type IntegratedResult,
+  type ParamsSet,
+  type ProjectRun
+} from '@/domain/models'
 
 /** Серия интегрированных расчётов по d50. */
 export function seriesCsvRows(
@@ -58,5 +66,18 @@ export function snapshotsCsvRows(
     for (let j = 0; j < cells.length; j++) row.push(s.c[j] ?? null, s.sigma[j] ?? null, s.porosity[j] ?? null)
     return row
   })
+  return [header, ...rows]
+}
+
+/** Срезы одного расчёта разрушения ПЗП (геомеханика). */
+export function failureSnapshotsCsvRows(result: FailureResult): unknown[][] {
+  const header = ['time_s', 'radius_m', 'sand_concentration', 'rate_m_per_s', 'porosity']
+  const rows = result.snapshots.map((s) => [
+    s.timeSeconds,
+    s.radiusMeters,
+    s.sandConcentration,
+    s.rateMetersPerSecond,
+    s.porosity
+  ])
   return [header, ...rows]
 }

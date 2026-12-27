@@ -4,13 +4,15 @@ import { useRoute } from 'vue-router'
 
 import FiltrationResults from '@/components/cabinet/FiltrationResults.vue'
 import FinalFieldsMatrix from '@/components/cabinet/FinalFieldsMatrix.vue'
+import GeomechResults from '@/components/cabinet/GeomechResults.vue'
 import ParticleTable from '@/components/cabinet/ParticleTable.vue'
 import SpChart from '@/components/charts/SpChart.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import KpiItem from '@/components/ui/KpiItem.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
-import { completedRuns, d50Of, type FiltrationResult, type IntegratedResult } from '@/domain/models'
+import { sectionKey } from '@/constants/sections'
+import { completedRuns, d50Of, type IntegratedResult } from '@/domain/models'
 import { useProjectsStore } from '@/stores/projects'
 import type { ChartSpec } from '@/utils/charts/engine'
 import { dateTime, duration, fixed, microns, outcomeLabel, smart } from '@/utils/format'
@@ -18,18 +20,22 @@ import { dateTime, duration, fixed, microns, outcomeLabel, smart } from '@/utils
 const route = useRoute()
 const projects = useProjectsStore()
 
+const sectionId = computed(() => sectionKey(String(route.params.section)))
 const projectId = computed(() => Number(route.params.projectId))
 const runId = computed(() => Number(route.params.runId))
 
 const project = computed(() => projects.projectById(projectId.value))
-const runs = computed(() => (project.value ? projects.runsOf(projectId.value) : []))
-const run = computed(() => projects.runById(projectId.value, runId.value))
-const params = computed(() => (run.value ? projects.paramsById(run.value.paramsId) : undefined))
-const completed = computed(() => completedRuns(runs.value))
-
-const result = computed<FiltrationResult | IntegratedResult | null>(() =>
-  run.value ? projects.resultOf(run.value) : null
+const runs = computed(() => (project.value ? projects.runsOf(projectId.value, sectionId.value) : []))
+const run = computed(() => projects.runById(projectId.value, runId.value, sectionId.value))
+const isFailure = computed(() => run.value?.type === 'failure')
+const failureParams = computed(() =>
+  run.value && isFailure.value ? projects.failureParamsById(run.value.paramsId) : undefined
 )
+const filtrationParams = computed(() =>
+  run.value && !isFailure.value ? projects.paramsById(run.value.paramsId) : undefined
+)
+const paramsName = computed(() => failureParams.value?.name ?? filtrationParams.value?.name)
+const completed = computed(() => completedRuns(runs.value))
 
 const view = ref<'table' | 'charts'>('table')
 
@@ -45,21 +51,17 @@ watch(
 /* Интегрированный расчёт                                                  */
 /* ---------------------------------------------------------------------- */
 
-const integrated = computed<IntegratedResult | null>(() =>
-  result.value && 'filledPercent' in result.value ? result.value : null
-)
+const integrated = computed<IntegratedResult | null>(() => (run.value ? projects.integratedResultOf(run.value) : null))
 
-const filtration = computed<FiltrationResult | null>(() =>
-  result.value && 'snapshots' in result.value ? result.value : null
-)
+const filtration = computed(() => (run.value ? projects.filtrationResultOf(run.value) : null))
+
+const failure = computed(() => (run.value ? projects.failureResultOf(run.value) : null))
 
 const seriesChart = computed<ChartSpec | null>(() => {
   if (!project.value || project.value.kind !== 'series') return null
   const items = runs.value
-    .map((item) => ({ item, value: projects.resultOf(item) }))
-    .filter((entry): entry is { item: (typeof runs.value)[number]; value: IntegratedResult } =>
-      !!entry.value && 'filledPercent' in entry.value
-    )
+    .map((item) => ({ item, value: projects.integratedResultOf(item) }))
+    .filter((entry): entry is { item: (typeof runs.value)[number]; value: IntegratedResult } => !!entry.value)
   if (!items.length) return null
   const index = items.findIndex((entry) => entry.item.id === run.value?.id)
   return {
@@ -69,7 +71,7 @@ const seriesChart = computed<ChartSpec | null>(() => {
       {
         name: 'Доля пересыпанного забоя',
         color: '#f2b84b',
-        values: items.map((entry) => (entry.value as IntegratedResult).filledPercent)
+        values: items.map((entry) => entry.value.filledPercent)
       }
     ],
     highlight: index >= 0 ? index : null,
@@ -80,41 +82,52 @@ const seriesChart = computed<ChartSpec | null>(() => {
 })
 
 const progressPercent = computed(() => Math.round((run.value?.progress ?? 0) * 100))
+
+const runTitle = computed(() => {
+  if (!run.value) return ''
+  if (run.value.type === 'integrated') return 'Интегрированный расчёт'
+  if (run.value.type === 'failure') return 'Расчёт геомеханики'
+  return 'Расчёт фильтрации'
+})
 </script>
 
 <template>
   <div v-if="projects.loaded && (!project || !run)" class="card">
     <EmptyState icon="chart" title="Расчёт не найден" text="Возможно, он был удалён или ссылка устарела.">
-      <RouterLink class="btn btn-primary" :to="{ name: 'section', params: { section: 'filters' } }">
+      <RouterLink class="btn btn-primary" :to="{ name: 'section', params: { section: sectionId } }">
         К списку проектов
       </RouterLink>
     </EmptyState>
   </div>
 
   <div v-else-if="project && run">
-    <RouterLink class="back-link" :to="{ name: 'project', params: { section: 'filters', projectId: project.id } }">
+    <RouterLink class="back-link" :to="{ name: 'project', params: { section: sectionId, projectId: project.id } }">
       <AppIcon name="arrow-left" />{{ project.name }}
     </RouterLink>
 
     <div class="page-head">
       <div>
-        <span class="eyebrow">
-          {{ run.type === 'integrated' ? 'Интегрированный расчёт' : 'Расчёт фильтрации' }}
-        </span>
+        <span class="eyebrow">{{ runTitle }}</span>
         <h1 class="page-head__title">Расчёт #{{ run.id }} · {{ run.label }}</h1>
         <div class="page-meta">
           <StatusBadge :code="run.status" />
-          <span class="chip" :class="{ 'chip-flow': run.method === 'RADIAL' }">{{ run.method }}</span>
-          <span class="chip" :class="{ 'chip-sand': run.cakeEnabled }">
-            {{ run.cakeEnabled ? 'корка' : 'без корки' }}
-          </span>
-          <span v-if="params" class="chip">{{ params.name }}</span>
+          <template v-if="isFailure">
+            <span v-if="run.failure" class="chip">шаг {{ smart(run.failure.timeStep, 4) }} с</span>
+            <span v-if="paramsName" class="chip">{{ paramsName }}</span>
+          </template>
+          <template v-else>
+            <span v-if="run.method" class="chip" :class="{ 'chip-flow': run.method === 'RADIAL' }">{{ run.method }}</span>
+            <span class="chip" :class="{ 'chip-sand': run.cakeEnabled }">
+              {{ run.cakeEnabled ? 'корка' : 'без корки' }}
+            </span>
+            <span v-if="paramsName" class="chip">{{ paramsName }}</span>
+          </template>
         </div>
       </div>
       <div class="page-head__actions">
         <RouterLink
           class="btn btn-secondary"
-          :to="{ name: 'project-tab', params: { section: 'filters', projectId: project.id, tab: 'results' } }"
+          :to="{ name: 'project-tab', params: { section: sectionId, projectId: project.id, tab: 'results' } }"
         >
           <AppIcon name="chart" />Результаты проекта
         </RouterLink>
@@ -133,6 +146,9 @@ const progressPercent = computed(() => Math.round((run.value?.progress ?? 0) * 1
           </div>
           <div v-if="filtration?.steps" class="timeline__item">
             <span>Шагов по времени</span><b>{{ filtration.steps }}</b>
+          </div>
+          <div v-if="failure?.steps" class="timeline__item">
+            <span>Шагов интегрирования</span><b>{{ failure.steps }}</b>
           </div>
         </div>
       </div>
@@ -168,6 +184,18 @@ const progressPercent = computed(() => Math.round((run.value?.progress ?? 0) * 1
       </div>
     </template>
 
+    <template v-else-if="isFailure && failure">
+      <GeomechResults
+        :project="project"
+        :run="run"
+        :params="failureParams"
+        :completed="completed"
+        hide-run-selector
+        :view="view"
+        @update:view="(value) => (view = value)"
+      />
+    </template>
+
     <template v-else-if="run.type === 'integrated' && integrated">
       <div class="kpi-grid kpi-grid--4">
         <KpiItem label="Доля пересыпанного забоя" :value="smart(integrated.filledPercent, 3)" unit="%" />
@@ -197,7 +225,7 @@ const progressPercent = computed(() => Math.round((run.value?.progress ?? 0) * 1
             </div>
             <RouterLink
               class="card-link"
-              :to="{ name: 'project-tab', params: { section: 'filters', projectId: project.id, tab: 'results' } }"
+              :to="{ name: 'project-tab', params: { section: sectionId, projectId: project.id, tab: 'results' } }"
             >
               Все результаты<AppIcon name="chevron-right" :size="14" />
             </RouterLink>
@@ -231,12 +259,12 @@ const progressPercent = computed(() => Math.round((run.value?.progress ?? 0) * 1
             </div>
           </section>
 
-          <section v-if="params" class="card">
+          <section v-if="filtrationParams" class="card">
             <div class="card-head">
               <h2 class="card-title">Гранулометрия фильтра</h2>
             </div>
             <div class="card-body">
-              <ParticleTable :types="params.particleTypes" />
+              <ParticleTable :types="filtrationParams.particleTypes" />
             </div>
           </section>
         </div>
@@ -247,13 +275,18 @@ const progressPercent = computed(() => Math.round((run.value?.progress ?? 0) * 1
       <FiltrationResults
         :project="project"
         :run="run"
-        :params="params"
+        :params="filtrationParams"
         :completed="completed"
         hide-run-selector
         :view="view"
         @update:view="(value) => (view = value)"
       />
-      <FinalFieldsMatrix v-if="filtration.finalSigma || filtration.finalConcentration" :run="run" :params="params" :result="filtration" />
+      <FinalFieldsMatrix
+        v-if="filtration.finalSigma || filtration.finalConcentration"
+        :run="run"
+        :params="filtrationParams"
+        :result="filtration"
+      />
     </template>
 
     <p v-else class="note">Загрузка результатов расчёта…</p>

@@ -221,6 +221,52 @@ export interface FailureParams {
   permeabilityDarcy: number
   porosity: number
   createdAt: string
+  /** Проект (скважина), которому принадлежит набор. */
+  wellId?: number | null
+}
+
+export type FailureParamsRequest = Omit<FailureParams, 'id' | 'createdAt' | 'wellId'> & {
+  wellId?: number
+}
+
+export interface FailureCalculation {
+  id: number
+  paramsId: number
+  wellId?: number | null
+  status: CalculationStatus
+  requestedEndTime: number
+  timeStep: number
+  /** Период записи срезов, с. */
+  snapshotIntervalSeconds: number
+  /** Время начала разрушения t_start, с. */
+  startTime: number | null
+  /** Итоговый радиус зоны разрушения R, м. */
+  finalRadius: number | null
+  /** Массовая доля песка в продукте Q_s. */
+  sandConcentration: number | null
+  steps: number | null
+  errorMessage: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface FailureCalculateRequest {
+  paramsId: number
+  /** Горизонт расчёта, с. */
+  endTime: number
+  /** Шаг интегрирования Рунге–Кутты, с. */
+  timeStep?: number
+  /** Период записи срезов, с. */
+  snapshotIntervalSeconds?: number
+}
+
+export interface FailureSnapshot {
+  timeSeconds: number
+  radiusMeters: number
+  sandConcentration: number
+  rateMetersPerSecond: number
+  porosity: number
 }
 
 /* ---------------------------------------------------------------------- */

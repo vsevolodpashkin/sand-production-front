@@ -7,7 +7,11 @@ import type {
   AuthResponse,
   AuthUser,
   CreateWellRequest,
+  FailureCalculateRequest,
+  FailureCalculation,
   FailureParams,
+  FailureParamsRequest,
+  FailureSnapshot,
   FiltrationCalculateRequest,
   FiltrationCalculation,
   FiltrationParams,
@@ -55,7 +59,15 @@ export const wellboreApi = {
 
 export const failureApi = {
   listParams: () => request<FailureParams[]>(`${API}/failure/params`),
-  getParams: (id: number) => request<FailureParams>(`${API}/failure/params/${id}`)
+  getParams: (id: number) => request<FailureParams>(`${API}/failure/params/${id}`),
+  createParams: (body: FailureParamsRequest) =>
+    request<FailureParams>(`${API}/failure/params`, { method: 'POST', body }),
+
+  listCalculations: () => request<FailureCalculation[]>(`${API}/failure/calculate`),
+  getCalculation: (id: number) => request<FailureCalculation>(`${API}/failure/calculate/${id}`),
+  submit: (body: FailureCalculateRequest) =>
+    request<FailureCalculation>(`${API}/failure/calculate`, { method: 'POST', body }),
+  listSnapshots: (id: number) => request<FailureSnapshot[]>(`${API}/failure/calculate/${id}/snapshots`)
 }
 
 /**

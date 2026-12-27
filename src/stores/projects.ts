@@ -1,17 +1,24 @@
 /**
  * Данные личного кабинета: проекты (скважины), наборы начальных данных и расчёты.
  *
- * Источник — REST API. Пока backend не связывает наборы и расчёты со скважиной,
- * привязка берётся из локального хранилища (stores/links.ts).
+ * Источник — REST API. Раздел «Фильтры» работает с расчётами фильтрации и
+ * интегрированными, раздел «Геомеханика» — с расчётами разрушения ПЗП (`failure`).
+ * Пока backend не связывает наборы и расчёты фильтрации со скважиной, привязка
+ * берётся из локального хранилища (stores/links.ts); для геомеханики `wellId`
+ * приходит из API.
  */
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { ApiRequestError } from '@/api/client'
-import { filtrationApi, integratedApi, wellboreApi, wellsApi } from '@/api/endpoints'
+import { failureApi, filtrationApi, integratedApi, wellboreApi, wellsApi } from '@/api/endpoints'
 import type {
   DbfMethod,
+  FailureCalculation,
+  FailureParams,
+  FailureParamsRequest,
+  FailureSnapshot,
   FiltrationCalculation,
   FiltrationParams,
   FiltrationSnapshot,
@@ -21,11 +28,14 @@ import type {
 } from '@/api/types'
 import {
   cloneParamsFields,
+  toFailureResult,
+  toFailureRun,
   toFiltrationResult,
   toFiltrationRun,
   toIntegratedResult,
   toIntegratedRun,
   toProject,
+  type FailureResult,
   type FiltrationResult,
   type IntegratedResult,
   type ParamsSet,
@@ -33,6 +43,9 @@ import {
   type ProjectRun
 } from '@/domain/models'
 import { useLinksStore } from '@/stores/links'
+
+/** Разделы кабинета, для которых есть данные. */
+export type SectionKey = 'filters' | 'geomech'
 
 const POLL_INTERVAL_MS = 2000
 
@@ -47,6 +60,14 @@ function byCreatedDesc<T extends { createdAt: string; id: number }>(a: T, b: T):
   return diff !== 0 ? diff : b.id - a.id
 }
 
+function isPending(calc: { status: string }): boolean {
+  return calc.status === 'PENDING' || calc.status === 'RUNNING'
+}
+
+function inSection(run: ProjectRun, section: SectionKey): boolean {
+  return section === 'geomech' ? run.type === 'failure' : run.type !== 'failure'
+}
+
 export const useProjectsStore = defineStore('projects', () => {
   const links = useLinksStore()
 
@@ -57,12 +78,17 @@ export const useProjectsStore = defineStore('projects', () => {
   const snapshots = ref<Record<number, FiltrationSnapshot[]>>({})
   const wellboreParams = ref<Record<number, WellboreFillingParams>>({})
 
+  const failureParams = ref<FailureParams[]>([])
+  const failureCalcs = ref<FailureCalculation[]>([])
+  const failureSnapshots = ref<Record<number, FailureSnapshot[]>>({})
+
   const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
 
   let pollTimer: ReturnType<typeof setInterval> | null = null
   const pendingSnapshots = new Map<number, Promise<FiltrationSnapshot[]>>()
+  const pendingFailureSnapshots = new Map<number, Promise<FailureSnapshot[]>>()
 
   /* ------------------------------------------------------------------ */
   /* Производные данные                                                  */
@@ -71,6 +97,7 @@ export const useProjectsStore = defineStore('projects', () => {
   const projects = computed<Project[]>(() => wells.value.map(toProject))
 
   const paramsIndex = computed(() => new Map(params.value.map((p) => [p.id, p])))
+  const failureParamsIndex = computed(() => new Map(failureParams.value.map((p) => [p.id, p])))
 
   const runs = computed<ProjectRun[]>(() => {
     const list: ProjectRun[] = []
@@ -84,10 +111,15 @@ export const useProjectsStore = defineStore('projects', () => {
       run.wellId = links.wellIdOf('integrated', item.id, item.wellId)
       list.push(run)
     }
+    for (const calc of failureCalcs.value) {
+      const run = toFailureRun(calc, failureParamsIndex.value.get(calc.paramsId))
+      run.wellId = links.wellIdOf('failure', calc.id, calc.wellId)
+      list.push(run)
+    }
     return list.sort(byCreatedDesc)
   })
 
-  /** Отдаёт ли API привязку сущностей к скважине (расширение `wellId`). */
+  /** Отдаёт ли API привязку сущностей фильтрации к скважине (расширение `wellId`). */
   const apiProvidesWellLink = computed(
     () =>
       params.value.some((p) => p.wellId != null) ||
@@ -95,10 +127,11 @@ export const useProjectsStore = defineStore('projects', () => {
       integratedRuns.value.some((r) => r.wellId != null)
   )
 
-  /** Есть ли расчёты и наборы, не привязанные ни к одному проекту. */
+  /** Есть ли расчёты и наборы фильтрации, не привязанные ни к одному проекту. */
   const unassignedCount = computed(
-    () => params.value.filter((p) => links.wellIdOf('params', p.id, p.wellId) === null).length +
-      runs.value.filter((r) => r.wellId === null).length
+    () =>
+      params.value.filter((p) => links.wellIdOf('params', p.id, p.wellId) === null).length +
+      runs.value.filter((r) => r.type !== 'failure' && r.wellId === null).length
   )
 
   function projectById(id: number): Project | undefined {
@@ -109,36 +142,52 @@ export const useProjectsStore = defineStore('projects', () => {
     return paramsIndex.value.get(id)
   }
 
+  function failureParamsById(id: number): FailureParams | undefined {
+    return failureParamsIndex.value.get(id)
+  }
+
+  /** Наборы фильтрации проекта. */
   function paramsOf(wellId: number): ParamsSet[] {
     return params.value
       .filter((p) => links.wellIdOf('params', p.id, p.wellId) === wellId)
       .sort(byCreatedDesc)
   }
 
-  function runsOf(wellId: number): ProjectRun[] {
-    return runs.value.filter((r) => r.wellId === wellId)
+  /** Наборы геомеханики проекта. */
+  function failureParamsOf(wellId: number): FailureParams[] {
+    return failureParams.value
+      .filter((p) => links.wellIdOf('failureParams', p.id, p.wellId) === wellId)
+      .sort(byCreatedDesc)
   }
 
-  function runById(wellId: number, runId: number): ProjectRun | undefined {
-    const matches = runs.value.filter((r) => r.wellId === wellId && r.id === runId)
+  function runsOf(wellId: number, section: SectionKey = 'filters'): ProjectRun[] {
+    return runs.value.filter((r) => r.wellId === wellId && inSection(r, section))
+  }
+
+  function runById(wellId: number, runId: number, section: SectionKey = 'filters'): ProjectRun | undefined {
+    const matches = runsOf(wellId, section).filter((r) => r.id === runId)
     if (matches.length <= 1) return matches[0]
     const kind = projectById(wellId)?.kind
     return matches.find((r) => r.type === (kind === 'series' ? 'integrated' : 'filtration')) ?? matches[0]
   }
 
-  function resultOf(run: ProjectRun): FiltrationResult | IntegratedResult | null {
-    if (run.status !== 'COMPLETED') return null
-    if (run.type === 'filtration' && run.filtration) {
-      return toFiltrationResult(run.filtration, snapshots.value[run.id] ?? null)
-    }
-    if (run.type === 'integrated' && run.integrated) {
-      return toIntegratedResult(run.integrated, wellboreParams.value[run.integrated.wellboreParamsId])
-    }
-    return null
+  function filtrationResultOf(run: ProjectRun): FiltrationResult | null {
+    if (run.type !== 'filtration' || !run.filtration) return null
+    return toFiltrationResult(run.filtration, snapshots.value[run.id] ?? null)
   }
 
-  function resultIsFiltration(result: FiltrationResult | IntegratedResult | null): result is FiltrationResult {
-    return result !== null && 'snapshots' in result
+  function integratedResultOf(run: ProjectRun): IntegratedResult | null {
+    if (run.type !== 'integrated' || !run.integrated) return null
+    return toIntegratedResult(run.integrated, wellboreParams.value[run.integrated.wellboreParamsId])
+  }
+
+  function failureResultOf(run: ProjectRun): FailureResult | null {
+    if (run.type !== 'failure' || !run.failure) return null
+    return toFailureResult(run.failure, failureSnapshots.value[run.id] ?? null)
+  }
+
+  function resultOf(run: ProjectRun): FiltrationResult | IntegratedResult | FailureResult | null {
+    return filtrationResultOf(run) ?? integratedResultOf(run) ?? failureResultOf(run)
   }
 
   /* ------------------------------------------------------------------ */
@@ -150,16 +199,20 @@ export const useProjectsStore = defineStore('projects', () => {
     loading.value = true
     error.value = null
     try {
-      const [wellList, paramList, calcList, integratedList] = await Promise.all([
+      const [wellList, paramList, calcList, integratedList, failureParamList, failureCalcList] = await Promise.all([
         wellsApi.list(),
         filtrationApi.listParams(),
         filtrationApi.listCalculations(),
-        integratedApi.listRuns()
+        integratedApi.listRuns(),
+        failureApi.listParams(),
+        failureApi.listCalculations()
       ])
       wells.value = wellList
       params.value = paramList
       filtrationCalcs.value = calcList
       integratedRuns.value = integratedList
+      failureParams.value = failureParamList
+      failureCalcs.value = failureCalcList
       loaded.value = true
       syncPolling()
     } catch (e) {
@@ -175,9 +228,15 @@ export const useProjectsStore = defineStore('projects', () => {
     else filtrationCalcs.value.unshift(calc)
   }
 
+  function upsertFailure(calc: FailureCalculation): void {
+    const index = failureCalcs.value.findIndex((c) => c.id === calc.id)
+    if (index >= 0) failureCalcs.value[index] = calc
+    else failureCalcs.value.unshift(calc)
+  }
+
   /** Опрос статусов расчётов, пока есть незавершённые. */
   function syncPolling(): void {
-    const pending = filtrationCalcs.value.some((c) => c.status === 'PENDING' || c.status === 'RUNNING')
+    const pending = filtrationCalcs.value.some(isPending) || failureCalcs.value.some(isPending)
     if (pending && !pollTimer) {
       pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS)
     } else if (!pending && pollTimer) {
@@ -187,22 +246,28 @@ export const useProjectsStore = defineStore('projects', () => {
   }
 
   async function poll(): Promise<void> {
-    const ids = filtrationCalcs.value
-      .filter((c) => c.status === 'PENDING' || c.status === 'RUNNING')
-      .map((c) => c.id)
-    if (!ids.length) {
+    const filtrationIds = filtrationCalcs.value.filter(isPending).map((c) => c.id)
+    const failureIds = failureCalcs.value.filter(isPending).map((c) => c.id)
+    if (!filtrationIds.length && !failureIds.length) {
       syncPolling()
       return
     }
-    await Promise.all(
-      ids.map(async (id) => {
+    await Promise.all([
+      ...filtrationIds.map(async (id) => {
         try {
           upsertFiltration(await filtrationApi.getCalculation(id))
         } catch {
           /* оставляем прежний статус — следующий цикл повторит запрос */
         }
+      }),
+      ...failureIds.map(async (id) => {
+        try {
+          upsertFailure(await failureApi.getCalculation(id))
+        } catch {
+          /* оставляем прежний статус — следующий цикл повторит запрос */
+        }
       })
-    )
+    ])
     syncPolling()
   }
 
@@ -227,6 +292,27 @@ export const useProjectsStore = defineStore('projects', () => {
     return pending
   }
 
+  async function loadFailureSnapshots(calcId: number): Promise<FailureSnapshot[]> {
+    const cached = failureSnapshots.value[calcId]
+    if (cached) return cached
+    let pending = pendingFailureSnapshots.get(calcId)
+    if (!pending) {
+      pending = failureApi
+        .listSnapshots(calcId)
+        .then((list) => {
+          failureSnapshots.value = { ...failureSnapshots.value, [calcId]: list }
+          pendingFailureSnapshots.delete(calcId)
+          return list
+        })
+        .catch((e) => {
+          pendingFailureSnapshots.delete(calcId)
+          throw e
+        })
+      pendingFailureSnapshots.set(calcId, pending)
+    }
+    return pending
+  }
+
   async function loadWellboreParams(id: number): Promise<WellboreFillingParams | undefined> {
     const cached = wellboreParams.value[id]
     if (cached) return cached
@@ -240,6 +326,8 @@ export const useProjectsStore = defineStore('projects', () => {
     try {
       if (run.type === 'filtration') {
         if (run.status === 'COMPLETED') await loadSnapshots(run.id)
+      } else if (run.type === 'failure') {
+        if (run.status === 'COMPLETED') await loadFailureSnapshots(run.id)
       } else if (run.integrated) {
         await loadWellboreParams(run.integrated.wellboreParamsId)
       }
@@ -293,6 +381,32 @@ export const useProjectsStore = defineStore('projects', () => {
     return run
   }
 
+  /** Создаёт набор начальных данных геомеханики, привязанный к проекту. */
+  async function createFailureParams(
+    wellId: number,
+    input: Omit<FailureParamsRequest, 'wellId'>
+  ): Promise<FailureParams> {
+    const created = await failureApi.createParams({ ...input, wellId })
+    links.link('failureParams', created.id, wellId)
+    failureParams.value.unshift(created)
+    return created
+  }
+
+  /** Ставит расчёт разрушения ПЗП в очередь. */
+  async function submitFailureRun(
+    wellId: number,
+    paramsId: number,
+    options: { endTime: number; timeStep: number; snapshotIntervalSeconds: number }
+  ): Promise<ProjectRun> {
+    const calc = await failureApi.submit({ paramsId, ...options })
+    links.link('failure', calc.id, wellId)
+    upsertFailure(calc)
+    syncPolling()
+    const run = runs.value.find((r) => r.type === 'failure' && r.id === calc.id)
+    if (!run) throw new Error('Расчёт создан, но не найден в списке')
+    return run
+  }
+
   function reset(): void {
     if (pollTimer) {
       clearInterval(pollTimer)
@@ -304,6 +418,9 @@ export const useProjectsStore = defineStore('projects', () => {
     integratedRuns.value = []
     snapshots.value = {}
     wellboreParams.value = {}
+    failureParams.value = []
+    failureCalcs.value = []
+    failureSnapshots.value = {}
     loaded.value = false
     error.value = null
   }
@@ -315,6 +432,9 @@ export const useProjectsStore = defineStore('projects', () => {
     integratedRuns,
     snapshots,
     wellboreParams,
+    failureParams,
+    failureCalcs,
+    failureSnapshots,
     loading,
     loaded,
     error,
@@ -324,17 +444,24 @@ export const useProjectsStore = defineStore('projects', () => {
     unassignedCount,
     projectById,
     paramsById,
+    failureParamsById,
     paramsOf,
+    failureParamsOf,
     runsOf,
     runById,
     resultOf,
-    resultIsFiltration,
+    filtrationResultOf,
+    integratedResultOf,
+    failureResultOf,
     loadAll,
     loadSnapshots,
+    loadFailureSnapshots,
     loadWellboreParams,
     ensureRunData,
     createProject,
     submitRun,
+    createFailureParams,
+    submitFailureRun,
     reset
   }
 })
