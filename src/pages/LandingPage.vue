@@ -44,6 +44,11 @@ watch(
   { immediate: true }
 )
 
+// Сессия определяется сервером: проверяем её при открытии страницы.
+onMounted(() => {
+  void auth.bootstrap()
+})
+
 /* ---------------------------------------------------------------------- */
 /* Шапка и навигация                                                       */
 /* ---------------------------------------------------------------------- */
@@ -273,7 +278,7 @@ onBeforeUnmount(() => {
           class="btn btn-primary"
           :to="{ name: 'section', params: { section: 'filters' } }"
         >
-          <span class="avatar avatar--sm">{{ initials(auth.session?.login) }}</span>
+          <span class="avatar avatar--sm">{{ initials(auth.user?.login) }}</span>
           <span class="hide-xs">Перейти в кабинет</span>
           <span class="show-xs">Кабинет</span>
           <span data-icon="arrow-right"><AppIcon name="arrow-right" /></span>
@@ -321,7 +326,7 @@ onBeforeUnmount(() => {
           </div>
           <p class="hero__hint">
             <AppIcon name="lock" :size="15" />
-            Доступ по логину и паролю · демо-вход в один клик
+            Доступ по логину и паролю · регистрация за минуту
           </p>
         </div>
 
@@ -925,6 +930,10 @@ onBeforeUnmount(() => {
         <h4>Документация</h4>
         <a :href="`${docsBase}/architecture.md`" target="_blank" rel="noopener">Архитектура</a>
         <a :href="`${docsBase}/openapi.yaml`" target="_blank" rel="noopener">OpenAPI</a>
+      </nav>
+      <nav class="site-footer__col" aria-label="Правовая информация">
+        <h4>Документы</h4>
+        <RouterLink :to="{ name: 'privacy' }">Политика обработки персональных данных</RouterLink>
       </nav>
       <div class="site-footer__col">
         <h4>Стек</h4>

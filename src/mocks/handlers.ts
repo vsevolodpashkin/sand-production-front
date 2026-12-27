@@ -12,8 +12,9 @@ import { http, HttpResponse } from 'msw'
 
 import { byCreatedDesc, db, nextId, resetDb } from '@/mocks/db'
 import type {
+  AdminUser,
   ApiError,
-  AuthResponse,
+  AuthUser,
   DbfMethod,
   FailureCalculateRequest,
   FailureCalculation,
@@ -25,11 +26,12 @@ import type {
   FiltrationParams,
   FiltrationParamsRequest,
   IntegratedRun,
+  UserRole,
   Well
 } from '@/api/types'
 
 const API = '/api/v1'
-const LOGIN_RE = /^[A-Za-z0-9._@+-]{3,32}$/
+const LOGIN_RE = /^[A-Za-z0-9._-]{3,32}$/
 
 /** Время в очереди и длительность «выполнения» нового расчёта, мс. */
 const PENDING_MS = 1500
@@ -67,68 +69,127 @@ function isPositive(value: unknown): boolean {
 /* Авторизация                                                             */
 /* ---------------------------------------------------------------------- */
 
-function tokenOf(login: string): string {
-  return 'mock-token-' + login
-}
+const MOCK_SESSION_KEY = 'sp.mock.session'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const REGISTER_MESSAGE = 'На указанный адрес отправлено письмо для подтверждения email'
+const FORGOT_MESSAGE = 'Если указанный адрес зарегистрирован, на него отправлено письмо со ссылкой для смены пароля'
 
-function loginFromRequest(request: Request): string | null {
-  const header = request.headers.get('Authorization') || ''
-  const match = /^Bearer mock-token-(.+)$/.exec(header)
-  return match ? match[1] : null
-}
-
-function authResponse(login: string, status = 200): Response {
-  const user = db.users.find((u) => u.login === login)
-  const body: AuthResponse = {
-    token: tokenOf(login),
-    user: { login, name: user?.name ?? login, role: user?.role ?? 'Инженер' }
+/**
+ * Сессия моков хранится в localStorage: в браузере cookie HttpOnly выставить нельзя,
+ * а токены в JavaScript в реальном приложении не хранятся.
+ */
+function currentMockLogin(): string | null {
+  try {
+    return localStorage.getItem(MOCK_SESSION_KEY)
+  } catch {
+    return null
   }
-  return HttpResponse.json(body, { status })
+}
+
+function mockUserResponse(login: string): AuthUser {
+  const user = db.users.find((u) => u.login === login)
+  return { login, email: user?.email ?? `${login}@example.com`, role: user?.role ?? 'USER', emailVerified: true }
+}
+
+function mockAdminUsers(): AdminUser[] {
+  return db.users.map((user, index) => ({
+    id: index + 1,
+    login: user.login,
+    email: user.email,
+    role: user.role,
+    status: 'ACTIVE' as const,
+    emailVerified: true,
+    createdAt: new Date().toISOString()
+  }))
 }
 
 const authHandlers = [
+  http.get(`${API}/auth/me`, () => {
+    const login = currentMockLogin()
+    if (!login) return apiError(401, 'Unauthorized', 'Требуется авторизация')
+    return HttpResponse.json(mockUserResponse(login))
+  }),
+
   http.post(`${API}/auth/login`, async ({ request }) => {
     const body = await readJson<{ login?: string; password?: string }>(request)
-    const login = (body.login ?? '').trim()
+    const login = (body.login ?? '').trim().toLowerCase()
     const password = body.password ?? ''
-    if (!LOGIN_RE.test(login)) {
-      return badRequest('Логин: 3–32 символа, латиница, цифры, . _ - @')
-    }
-    if (!password) return badRequest('Введите пароль')
+    if (!login || !password) return badRequest('Введите логин и пароль')
 
     const user = db.users.find((u) => u.login === login)
-    if (user && user.password !== password) {
+    if (!user || user.password !== password) {
       return apiError(401, 'Unauthorized', 'Неверный логин или пароль')
     }
-    // Демо-режим: неизвестный логин создаётся автоматически.
-    if (!user) db.users.push({ login, password, name: login, role: 'Инженер' })
-    return authResponse(login)
+    localStorage.setItem(MOCK_SESSION_KEY, login)
+    return HttpResponse.json(mockUserResponse(login))
   }),
 
   http.post(`${API}/auth/register`, async ({ request }) => {
-    const body = await readJson<{ login?: string; password?: string }>(request)
-    const login = (body.login ?? '').trim()
+    const body = await readJson<{ login?: string; email?: string; password?: string; consentAccepted?: boolean }>(request)
+    const login = (body.login ?? '').trim().toLowerCase()
+    const email = (body.email ?? '').trim().toLowerCase()
     const password = body.password ?? ''
-    if (!LOGIN_RE.test(login)) {
-      return badRequest('Логин: 3–32 символа, латиница, цифры, . _ - @')
+
+    const messages: string[] = []
+    if (!LOGIN_RE.test(login)) messages.push('login: 3–32 символа, латиница, цифры, точка, дефис или подчёркивание')
+    if (!EMAIL_RE.test(email)) messages.push('email must be a valid email address')
+    if (password.length < 8) messages.push('password must be 8–128 characters')
+    if (!body.consentAccepted) messages.push('Для регистрации необходимо согласие на обработку персональных данных')
+    if (messages.length) return badRequest(messages.join('; '))
+
+    // Ответ не раскрывает, заняты ли логин или адрес.
+    if (!db.users.some((u) => u.login === login || u.email === email)) {
+      db.users.push({ login, password, email, role: 'USER' })
     }
-    if (password.length < 8) return badRequest('Минимум 8 символов')
-    if (db.users.some((u) => u.login === login)) return badRequest('Этот логин уже занят')
-    db.users.push({ login, password, name: login, role: 'Инженер' })
-    return authResponse(login, 201)
+    return HttpResponse.json({ message: REGISTER_MESSAGE }, { status: 201 })
   }),
 
-  http.get(`${API}/auth/me`, ({ request }) => {
-    const login = loginFromRequest(request)
-    if (!login) return apiError(401, 'Unauthorized', 'Требуется авторизация')
-    const user = db.users.find((u) => u.login === login)
-    if (!user) return apiError(401, 'Unauthorized', 'Сессия недействительна')
-    return HttpResponse.json({ login, name: user.name, role: user.role })
+  http.post(`${API}/auth/verify-email`, () => new Response(null, { status: 204 })),
+
+  http.post(`${API}/auth/refresh`, () => {
+    const login = currentMockLogin()
+    if (!login) return apiError(401, 'Unauthorized', 'Сессия недействительна')
+    return HttpResponse.json(mockUserResponse(login))
   }),
 
-  http.post(`${API}/auth/logout`, () => new Response(null, { status: 204 }))
+  http.post(`${API}/auth/logout`, () => {
+    localStorage.removeItem(MOCK_SESSION_KEY)
+    return new Response(null, { status: 204 })
+  }),
+
+  http.post(`${API}/auth/logout-all`, () => {
+    localStorage.removeItem(MOCK_SESSION_KEY)
+    return new Response(null, { status: 204 })
+  }),
+
+  http.post(`${API}/auth/forgot-password`, () => HttpResponse.json({ message: FORGOT_MESSAGE }, { status: 202 })),
+
+  http.post(`${API}/auth/reset-password`, () => new Response(null, { status: 204 })),
+
+  http.post(`${API}/auth/change-password`, () => new Response(null, { status: 204 })),
+
+  http.get(`${API}/auth/sessions`, () => HttpResponse.json([])),
+
+  http.delete(`${API}/auth/sessions/:id`, () => new Response(null, { status: 204 })),
+
+  http.delete(`${API}/auth/me`, () => {
+    localStorage.removeItem(MOCK_SESSION_KEY)
+    return new Response(null, { status: 204 })
+  }),
+
+  http.get(`${API}/admin/users`, () => HttpResponse.json(mockAdminUsers())),
+
+  http.patch(`${API}/admin/users/:id`, async ({ params, request }) => {
+    const id = Number(params.id)
+    const body = await readJson<{ role?: UserRole; status?: string }>(request)
+    const user = db.users[id - 1]
+    if (!user) return notFound(`Пользователь ${params.id} не найден`)
+    if (body.role) user.role = body.role
+    return HttpResponse.json(mockAdminUsers()[id - 1])
+  }),
+
+  http.get(`${API}/admin/audit`, () => HttpResponse.json([]))
 ]
-
 /* ---------------------------------------------------------------------- */
 /* Скважины                                                                */
 /* ---------------------------------------------------------------------- */

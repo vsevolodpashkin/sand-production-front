@@ -4,7 +4,10 @@
 
 import { request } from '@/api/client'
 import type {
-  AuthResponse,
+  AdminUser,
+  AuditAction,
+  AuditEvent,
+  AuthSessionInfo,
   AuthUser,
   CreateWellRequest,
   FailureCalculateRequest,
@@ -19,6 +22,9 @@ import type {
   FiltrationSnapshot,
   IntegratedRun,
   IntegratedSnapshot,
+  MessageResponse,
+  RegisterRequest,
+  UpdateUserRequest,
   Well,
   WellboreFillingParams
 } from '@/api/types'
@@ -71,14 +77,36 @@ export const failureApi = {
 }
 
 /**
- * Авторизация. В текущей спецификации этих эндпоинтов нет — они работают
- * только с моками (см. docs/missing-rest-methods.md).
+ * Авторизация. Токены передаются в HttpOnly-cookie и в теле ответов отсутствуют.
  */
 export const authApi = {
-  login: (login: string, password: string) =>
-    request<AuthResponse>(`${API}/auth/login`, { method: 'POST', body: { login, password } }),
-  register: (login: string, password: string) =>
-    request<AuthResponse>(`${API}/auth/register`, { method: 'POST', body: { login, password } }),
+  /** Текущий пользователь; `401` без входа. Первый запрос приложения — он же выдаёт CSRF-токен. */
   me: () => request<AuthUser>(`${API}/auth/me`),
-  logout: () => request<void>(`${API}/auth/logout`, { method: 'POST' })
+  login: (login: string, password: string) =>
+    request<AuthUser>(`${API}/auth/login`, { method: 'POST', body: { login, password } }),
+  register: (body: RegisterRequest) =>
+    request<MessageResponse>(`${API}/auth/register`, { method: 'POST', body }),
+  verifyEmail: (token: string) =>
+    request<void>(`${API}/auth/verify-email`, { method: 'POST', body: { token } }),
+  refresh: () => request<AuthUser>(`${API}/auth/refresh`, { method: 'POST' }),
+  logout: () => request<void>(`${API}/auth/logout`, { method: 'POST' }),
+  logoutAll: () => request<void>(`${API}/auth/logout-all`, { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    request<MessageResponse>(`${API}/auth/forgot-password`, { method: 'POST', body: { email } }),
+  resetPassword: (token: string, password: string) =>
+    request<void>(`${API}/auth/reset-password`, { method: 'POST', body: { token, password } }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>(`${API}/auth/change-password`, { method: 'POST', body: { currentPassword, newPassword } }),
+  sessions: () => request<AuthSessionInfo[]>(`${API}/auth/sessions`),
+  revokeSession: (id: number) => request<void>(`${API}/auth/sessions/${id}`, { method: 'DELETE' }),
+  deleteAccount: (password: string) => request<void>(`${API}/auth/me`, { method: 'DELETE', body: { password } })
+}
+
+/** Административные операции (роль ADMIN). */
+export const adminApi = {
+  users: (query?: string) => request<AdminUser[]>(`${API}/admin/users`, { query: { query } }),
+  updateUser: (id: number, body: UpdateUserRequest) =>
+    request<AdminUser>(`${API}/admin/users/${id}`, { method: 'PATCH', body }),
+  audit: (params: { userId?: number; action?: AuditAction; limit?: number } = {}) =>
+    request<AuditEvent[]>(`${API}/admin/audit`, { query: { ...params } })
 }

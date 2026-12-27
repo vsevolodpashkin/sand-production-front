@@ -28,6 +28,8 @@ export interface Well {
   field: string
   status: WellStatus
   createdAt: string
+  /** Владелец проекта. */
+  ownerId?: number | null
   /** Расширение: описание проекта. */
   description?: string | null
   /** Расширение: тип проекта. */
@@ -89,6 +91,8 @@ export interface FiltrationParams {
   createdAt: string
   /** Расширение: проект (скважина), которому принадлежит набор. */
   wellId?: number | null
+  /** Владелец набора. */
+  ownerId?: number | null
 }
 
 export type FiltrationParamsRequest = Omit<FiltrationParams, 'id' | 'createdAt' | 'wellId'> & {
@@ -223,6 +227,8 @@ export interface FailureParams {
   createdAt: string
   /** Проект (скважина), которому принадлежит набор. */
   wellId?: number | null
+  /** Владелец набора. */
+  ownerId?: number | null
 }
 
 export type FailureParamsRequest = Omit<FailureParams, 'id' | 'createdAt' | 'wellId'> & {
@@ -270,16 +276,80 @@ export interface FailureSnapshot {
 }
 
 /* ---------------------------------------------------------------------- */
-/* Авторизация (в текущей спецификации отсутствует)                        */
+/* Авторизация                                                            */
 /* ---------------------------------------------------------------------- */
+
+export type UserRole = 'USER' | 'ADMIN'
+export type UserStatus = 'PENDING_EMAIL' | 'ACTIVE' | 'BLOCKED'
 
 export interface AuthUser {
   login: string
-  name: string
-  role: string
+  email: string
+  role: UserRole
+  emailVerified: boolean
 }
 
-export interface AuthResponse {
-  token: string
-  user: AuthUser
+export interface RegisterRequest {
+  login: string
+  email: string
+  password: string
+  /** Согласие на обработку персональных данных — обязательно. */
+  consentAccepted: boolean
+  policyVersion?: string
+}
+
+export interface MessageResponse {
+  message: string
+}
+
+export interface AuthSessionInfo {
+  id: number
+  createdAt: string
+  lastUsedAt: string
+  expiresAt: string
+  current: boolean
+  ip: string | null
+  userAgent: string | null
+}
+
+export interface AdminUser {
+  id: number
+  login: string
+  email: string
+  role: UserRole
+  status: UserStatus
+  emailVerified: boolean
+  createdAt: string
+}
+
+export interface UpdateUserRequest {
+  role?: UserRole
+  status?: UserStatus
+}
+
+export type AuditAction =
+  | 'REGISTER'
+  | 'EMAIL_VERIFIED'
+  | 'LOGIN_SUCCESS'
+  | 'LOGIN_FAILED'
+  | 'LOGOUT'
+  | 'LOGOUT_ALL'
+  | 'PASSWORD_CHANGED'
+  | 'PASSWORD_RESET_REQUESTED'
+  | 'PASSWORD_RESET'
+  | 'SESSION_REVOKED'
+  | 'ACCOUNT_DELETED'
+  | 'ADMIN_BOOTSTRAPPED'
+  | 'DATA_ASSIGNED'
+  | 'USER_ROLE_CHANGED'
+  | 'USER_BLOCKED'
+  | 'USER_UNBLOCKED'
+
+export interface AuditEvent {
+  id: number
+  userId: number | null
+  action: AuditAction
+  target: string | null
+  ip: string | null
+  createdAt: string
 }

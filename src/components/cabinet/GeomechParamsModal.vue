@@ -9,7 +9,7 @@ import type { Project } from '@/domain/models'
 import { useProjectsStore } from '@/stores/projects'
 import { useToastStore } from '@/stores/toasts'
 
-type FieldKey = Exclude<keyof FailureParamsRequest, 'name' | 'wellId'>
+type FieldKey = Exclude<keyof FailureParamsRequest, 'name' | 'wellId' | 'ownerId'>
 
 interface FieldSpec {
   key: FieldKey

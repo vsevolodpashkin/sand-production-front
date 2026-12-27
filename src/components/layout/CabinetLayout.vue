@@ -22,8 +22,8 @@ const projects = useProjectsStore()
 const sidebarOpen = ref(false)
 const search = ref(String(route.query.q ?? ''))
 
-const session = computed(() => auth.session)
-const userInitials = computed(() => initials(session.value?.login))
+const userInitials = computed(() => initials(auth.user?.login))
+const roleLabel = computed(() => (auth.user?.role === 'ADMIN' ? 'Администратор' : 'Пользователь'))
 
 onMounted(() => {
   void projects.loadAll()
@@ -40,6 +40,14 @@ watch(
   () => route.fullPath,
   () => {
     sidebarOpen.value = false
+  }
+)
+
+// Сессия недействительна (истёк refresh-токен, блокировка) — возвращаем на вход.
+watch(
+  () => auth.isAuthenticated,
+  (authenticated) => {
+    if (!authenticated) router.push({ name: 'landing', query: { auth: 'login' } })
   }
 )
 
@@ -82,9 +90,12 @@ async function logout(): Promise<void> {
         <div class="user-card">
           <span class="avatar">{{ userInitials }}</span>
           <div class="user-card__info">
-            <div class="user-card__name">{{ session?.name }}</div>
-            <div class="user-card__role">{{ session?.role }} · {{ session?.login }}</div>
+            <div class="user-card__name">{{ auth.user?.login }}</div>
+            <div class="user-card__role">{{ roleLabel }}</div>
           </div>
+          <RouterLink class="btn btn-ghost btn-icon" :to="{ name: 'profile' }" aria-label="Профиль" title="Профиль">
+            <AppIcon name="user" />
+          </RouterLink>
           <button
             class="btn btn-ghost btn-icon"
             type="button"
