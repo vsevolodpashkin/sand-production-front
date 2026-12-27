@@ -5,7 +5,9 @@
 
 import fixtures from '@/mocks/fixtures.json'
 import type {
+  FailureCalculation,
   FailureParams,
+  FailureSnapshot,
   FiltrationCalculation,
   FiltrationParams,
   FiltrationSnapshot,
@@ -29,6 +31,8 @@ export interface MockDb {
   wellboreParams: WellboreFillingParams[]
   filtrationCalculations: FiltrationCalculation[]
   filtrationSnapshots: Record<string, FiltrationSnapshot[]>
+  failureCalculations: FailureCalculation[]
+  failureSnapshots: Record<string, FailureSnapshot[]>
   integratedRuns: IntegratedRun[]
   integratedSnapshots: Record<string, IntegratedSnapshot[]>
   users: MockUser[]
@@ -38,6 +42,9 @@ function seed(): MockDb {
   const raw = structuredClone(fixtures) as unknown as Omit<MockDb, 'users'>
   return {
     ...raw,
+    // Расчёты геомеханики в фикстурах отсутствуют — создаются через интерфейс.
+    failureCalculations: [],
+    failureSnapshots: {},
     users: [{ login: 'engineer', password: 'engineer', name: 'Инженер', role: 'Инженер' }]
   }
 }
@@ -53,6 +60,8 @@ export function resetDb(): void {
   db.wellboreParams = fresh.wellboreParams
   db.filtrationCalculations = fresh.filtrationCalculations
   db.filtrationSnapshots = fresh.filtrationSnapshots
+  db.failureCalculations = fresh.failureCalculations
+  db.failureSnapshots = fresh.failureSnapshots
   db.integratedRuns = fresh.integratedRuns
   db.integratedSnapshots = fresh.integratedSnapshots
   db.users = fresh.users

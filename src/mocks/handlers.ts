@@ -15,6 +15,11 @@ import type {
   ApiError,
   AuthResponse,
   DbfMethod,
+  FailureCalculateRequest,
+  FailureCalculation,
+  FailureParams,
+  FailureParamsRequest,
+  FailureSnapshot,
   FiltrationCalculateRequest,
   FiltrationCalculation,
   FiltrationParams,
@@ -32,6 +37,7 @@ const RUNNING_MS = 6500
 
 /** Расчёты, созданные через мок: только они имитируют выполнение. */
 const simulated = new Set<number>()
+const simulatedFailure = new Set<number>()
 
 function apiError(status: number, error: string, message: string): Response {
   const body: ApiError = { status, error, message, timestamp: new Date().toISOString() }
@@ -480,13 +486,206 @@ const integratedHandlers = [
 /* Справочные наборы других разделов                                       */
 /* ---------------------------------------------------------------------- */
 
-const referenceHandlers = [
+/* ---------------------------------------------------------------------- */
+/* Геомеханика: наборы и расчёты разрушения ПЗП                             */
+/* ---------------------------------------------------------------------- */
+
+const FAILURE_POSITIVE: Array<keyof FailureParamsRequest> = [
+  'ucsMPa',
+  'frictionAngleDeg',
+  'dilatancyAngleDeg',
+  'initialStressMPa',
+  'viscosityCp',
+  'totalCompressibilityPerMPa',
+  'wellRadiusMm',
+  'permeabilityDarcy',
+  'porosity'
+]
+
+const FAILURE_REQUIRED: Array<keyof FailureParamsRequest> = [
+  'youngsModulusGPa',
+  'poissonRatio',
+  'reservoirPressureAtm',
+  'drainageRadiusM',
+  'fluidRateM3PerDay',
+  'fluidRateDivisor'
+]
+
+function validateFailureParams(body: FailureParamsRequest): string[] {
+  const messages: string[] = []
+  if (isBlank(body.name)) messages.push('name: must not be blank')
+  for (const key of FAILURE_REQUIRED) {
+    if (typeof body[key] !== 'number' || !Number.isFinite(body[key])) messages.push(`${key}: must be a number`)
+  }
+  for (const key of FAILURE_POSITIVE) {
+    if (!isPositive(body[key])) messages.push(`${key}: must be greater than 0`)
+  }
+  if (typeof body.poissonRatio === 'number' && (body.poissonRatio < 0 || body.poissonRatio > 0.499)) {
+    messages.push('poissonRatio: must be between 0.0 and 0.499')
+  }
+  return messages
+}
+
+/**
+ * Условная модель роста зоны разрушения: после t_start радиус растёт как √(t − t_start),
+ * приток песка и пористость — простые функции времени. Нужна только для демонстрации
+ * интерфейса; реальный расчёт выполняет backend.
+ */
+function simulateFailure(
+  params: FailureParams,
+  endTime: number,
+  snapshotIntervalSeconds: number
+): FailureSnapshot[] {
+  const rw = params.wellRadiusMm / 1000
+  const tStart = endTime * 0.1
+  const count = Math.max(1, Math.ceil(endTime / snapshotIntervalSeconds))
+  const snapshots: FailureSnapshot[] = []
+  for (let i = 0; i <= count; i++) {
+    const t = Math.min(endTime, i * snapshotIntervalSeconds)
+    const tau = Math.max(0, t - tStart) / endTime
+    const radius = rw * (1 + 0.8 * Math.sqrt(tau))
+    const rate = t > tStart ? (0.4 * rw) / (Math.sqrt(tau) * endTime) : 0
+    snapshots.push({
+      timeSeconds: t,
+      radiusMeters: radius,
+      sandConcentration: 0.002 * Math.sqrt(tau),
+      rateMetersPerSecond: rate,
+      porosity: params.porosity * (1 - 0.3 * tau)
+    })
+  }
+  return snapshots
+}
+
+function advanceFailure(calc: FailureCalculation): void {
+  if (!simulatedFailure.has(calc.id)) return
+  if (calc.status === 'COMPLETED' || calc.status === 'FAILED') return
+  const createdMs = new Date(calc.createdAt).getTime()
+  const elapsed = Date.now() - createdMs
+
+  if (elapsed < PENDING_MS) {
+    calc.status = 'PENDING'
+    return
+  }
+  calc.startedAt = calc.startedAt ?? new Date(createdMs + PENDING_MS).toISOString()
+  if (elapsed < PENDING_MS + RUNNING_MS) {
+    calc.status = 'RUNNING'
+    return
+  }
+
+  calc.finishedAt = new Date().toISOString()
+  const params = db.failureParams.find((p) => p.id === calc.paramsId)
+  if (!params) {
+    calc.status = 'FAILED'
+    calc.errorMessage = `Набор начальных данных ${calc.paramsId} не найден`
+    return
+  }
+
+  const snapshots = simulateFailure(params, calc.requestedEndTime, calc.snapshotIntervalSeconds)
+  db.failureSnapshots[String(calc.id)] = snapshots
+  const last = snapshots[snapshots.length - 1]
+  calc.status = 'COMPLETED'
+  calc.startTime = calc.requestedEndTime * 0.1
+  calc.finalRadius = last.radiusMeters
+  calc.sandConcentration = last.sandConcentration
+  calc.steps = Math.max(1, Math.round(calc.requestedEndTime / calc.timeStep))
+}
+
+const failureHandlers = [
   http.get(`${API}/failure/params`, () => HttpResponse.json(byCreatedDesc(db.failureParams))),
+
+  http.post(`${API}/failure/params`, async ({ request }) => {
+    const body = await readJson<FailureParamsRequest>(request)
+    const messages = validateFailureParams(body)
+    if (messages.length) return badRequest(messages.join('; '))
+
+    const params: FailureParams = {
+      id: nextId(db.failureParams),
+      name: body.name.trim(),
+      youngsModulusGPa: body.youngsModulusGPa,
+      poissonRatio: body.poissonRatio,
+      ucsMPa: body.ucsMPa,
+      frictionAngleDeg: body.frictionAngleDeg,
+      dilatancyAngleDeg: body.dilatancyAngleDeg,
+      initialStressMPa: body.initialStressMPa,
+      reservoirPressureAtm: body.reservoirPressureAtm,
+      viscosityCp: body.viscosityCp,
+      totalCompressibilityPerMPa: body.totalCompressibilityPerMPa,
+      wellRadiusMm: body.wellRadiusMm,
+      drainageRadiusM: body.drainageRadiusM,
+      fluidRateM3PerDay: body.fluidRateM3PerDay,
+      fluidRateDivisor: body.fluidRateDivisor,
+      permeabilityDarcy: body.permeabilityDarcy,
+      porosity: body.porosity,
+      createdAt: new Date().toISOString(),
+      wellId: body.wellId ?? null
+    }
+    db.failureParams.push(params)
+    return HttpResponse.json(params, {
+      status: 201,
+      headers: { Location: `${API}/failure/params/${params.id}` }
+    })
+  }),
+
   http.get(`${API}/failure/params/:id`, ({ params }) => {
     const found = db.failureParams.find((p) => p.id === Number(params.id))
     if (!found) return notFound(`Набор начальных данных ${params.id} не найден`)
     return HttpResponse.json(found)
   }),
+
+  http.get(`${API}/failure/calculate`, () => {
+    db.failureCalculations.forEach(advanceFailure)
+    return HttpResponse.json(byCreatedDesc(db.failureCalculations))
+  }),
+
+  http.post(`${API}/failure/calculate`, async ({ request }) => {
+    const body = await readJson<FailureCalculateRequest>(request)
+    if (!isPositive(body.paramsId)) return badRequest('paramsId: must be greater than 0')
+    if (!isPositive(body.endTime)) return badRequest('endTime: must be greater than 0')
+
+    const params = db.failureParams.find((p) => p.id === body.paramsId)
+    if (!params) return notFound(`Набор начальных данных ${body.paramsId} не найден`)
+
+    const calc: FailureCalculation = {
+      id: nextId(db.failureCalculations),
+      paramsId: params.id,
+      wellId: params.wellId ?? null,
+      status: 'PENDING',
+      requestedEndTime: body.endTime,
+      timeStep: body.timeStep ?? 0.1,
+      snapshotIntervalSeconds: body.snapshotIntervalSeconds ?? 10,
+      startTime: null,
+      finalRadius: null,
+      sandConcentration: null,
+      steps: null,
+      errorMessage: null,
+      createdAt: new Date().toISOString(),
+      startedAt: null,
+      finishedAt: null
+    }
+    db.failureCalculations.push(calc)
+    simulatedFailure.add(calc.id)
+    return HttpResponse.json(calc, {
+      status: 202,
+      headers: { Location: `${API}/failure/calculate/${calc.id}` }
+    })
+  }),
+
+  http.get(`${API}/failure/calculate/:id`, ({ params }) => {
+    const calc = db.failureCalculations.find((c) => c.id === Number(params.id))
+    if (!calc) return notFound(`Расчёт разрушения ПЗП ${params.id} не найден`)
+    advanceFailure(calc)
+    return HttpResponse.json(calc)
+  }),
+
+  http.get(`${API}/failure/calculate/:id/snapshots`, ({ params }) => {
+    const calc = db.failureCalculations.find((c) => c.id === Number(params.id))
+    if (!calc) return notFound(`Расчёт разрушения ПЗП ${params.id} не найден`)
+    advanceFailure(calc)
+    return HttpResponse.json(db.failureSnapshots[String(calc.id)] ?? [])
+  })
+]
+
+const referenceHandlers = [
   http.get(`${API}/wellbore-filling/params`, () => HttpResponse.json(byCreatedDesc(db.wellboreParams))),
   http.get(`${API}/wellbore-filling/params/:id`, ({ params }) => {
     const found = db.wellboreParams.find((p) => p.id === Number(params.id))
@@ -499,6 +698,7 @@ const referenceHandlers = [
 export function resetMocks(): void {
   resetDb()
   simulated.clear()
+  simulatedFailure.clear()
 }
 
 export const handlers = [
@@ -507,5 +707,6 @@ export const handlers = [
   ...filtrationParamsHandlers,
   ...filtrationCalculationHandlers,
   ...integratedHandlers,
+  ...failureHandlers,
   ...referenceHandlers
 ]

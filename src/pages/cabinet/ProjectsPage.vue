@@ -8,8 +8,9 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import KpiItem from '@/components/ui/KpiItem.vue'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
+import { sectionById, sectionKey } from '@/constants/sections'
 import { completedRuns, projectStatus, type ProjectRun } from '@/domain/models'
-import { projectMeta } from '@/domain/projectMeta'
+import { geomechMeta, projectMeta } from '@/domain/projectMeta'
 import { useProjectsStore } from '@/stores/projects'
 import type { ChartSpec } from '@/utils/charts/engine'
 import { date, plural } from '@/utils/format'
@@ -19,6 +20,10 @@ type StatusFilter = 'all' | 'done' | 'none' | 'running' | 'failed'
 const route = useRoute()
 const router = useRouter()
 const projects = useProjectsStore()
+
+const sectionId = computed(() => sectionKey(String(route.params.section)))
+const section = computed(() => sectionById(sectionId.value))
+const isGeomech = computed(() => sectionId.value === 'geomech')
 
 const q = ref(String(route.query.q ?? ''))
 const status = ref<StatusFilter>('all')
@@ -33,15 +38,19 @@ watch(
 )
 
 function onSearch(): void {
-  router.replace({ name: 'section', params: { section: 'filters' }, query: q.value ? { q: q.value } : {} })
+  router.replace({ name: 'section', params: { section: sectionId.value }, query: q.value ? { q: q.value } : {} })
 }
 
 const cards = computed(() =>
-  projects.projects.map((project) => ({
-    project,
-    runs: projects.runsOf(project.id),
-    params: projects.paramsOf(project.id)
-  }))
+  projects.projects.map((project) => {
+    const runs = projects.runsOf(project.id, sectionId.value)
+    if (isGeomech.value) {
+      const params = projects.failureParamsOf(project.id)
+      return { project, runs, chips: geomechMeta(runs, params) }
+    }
+    const params = projects.paramsOf(project.id)
+    return { project, runs, chips: projectMeta(project, runs, params) }
+  })
 )
 
 const stats = computed(() => {
@@ -85,7 +94,7 @@ const isFiltered = computed(() => q.value.trim() !== '' || status.value !== 'all
 function resetFilters(): void {
   q.value = ''
   status.value = 'all'
-  router.replace({ name: 'section', params: { section: 'filters' }, query: {} })
+  router.replace({ name: 'section', params: { section: sectionId.value }, query: {} })
 }
 
 /* ---------------------------------------------------------------------- */
@@ -98,15 +107,24 @@ let sparkToken = 0
 function sparkSpec(runs: ProjectRun[]): ChartSpec | null {
   const done = completedRuns(runs)
   if (!done.length) return null
-  const first = projects.resultOf(done[0])
+
+  if (isGeomech.value) {
+    const result = projects.failureResultOf(done[0])
+    if (!result?.snapshots.length) return null
+    return {
+      values: result.snapshots.map((s) => s.radiusMeters),
+      color: '#38bdf8',
+      height: 48,
+      ariaLabel: 'Радиус зоны разрушения во времени'
+    }
+  }
+
+  const first = projects.integratedResultOf(done[0]) ?? projects.filtrationResultOf(done[0])
   if (!first) return null
 
   if ('filledPercent' in first) {
     const values = done
-      .map((run) => {
-        const result = projects.resultOf(run)
-        return result && 'filledPercent' in result ? result.filledPercent : null
-      })
+      .map((run) => projects.integratedResultOf(run)?.filledPercent ?? null)
       .filter((v): v is number => v !== null)
     return values.length
       ? { values, log: true, color: '#f2b84b', height: 48, ariaLabel: 'Доля пересыпанного забоя по d50' }
@@ -148,11 +166,8 @@ watch(
     <div class="page-head">
       <div>
         <span class="eyebrow">Раздел</span>
-        <h1 class="page-head__title">Фильтры</h1>
-        <p class="page-head__desc">
-          Моделирование фильтров песка: профили концентрации и осаждения по ячейкам фильтра, гранулометрия набивки,
-          фильтрационная корка.
-        </p>
+        <h1 class="page-head__title">{{ section?.name ?? 'Фильтры' }}</h1>
+        <p class="page-head__desc">{{ section?.description }}</p>
       </div>
       <div class="page-head__actions">
         <button class="btn btn-primary" type="button" @click="modalOpen = true">
@@ -177,7 +192,10 @@ watch(
       </div>
     </div>
 
-    <div v-if="projects.loaded && !projects.apiProvidesWellLink && projects.unassignedCount > 0" class="alert alert-info">
+    <div
+      v-if="!isGeomech && projects.loaded && !projects.apiProvidesWellLink && projects.unassignedCount > 0"
+      class="alert alert-info"
+    >
       <AppIcon name="info" :size="18" />
       <div>
         Backend не связывает наборы и расчёты со скважинами, поэтому показаны только сущности, созданные в этом
@@ -239,7 +257,7 @@ watch(
         v-for="card in filtered"
         :key="card.project.id"
         class="project-card"
-        :to="{ name: 'project', params: { section: 'filters', projectId: card.project.id } }"
+        :to="{ name: 'project', params: { section: sectionId, projectId: card.project.id } }"
       >
         <div class="project-card__head">
           <div class="project-card__title">{{ card.project.name }}</div>
@@ -248,7 +266,7 @@ watch(
         <p class="project-card__desc">{{ card.project.description }}</p>
         <div class="project-card__meta">
           <span
-            v-for="chip in projectMeta(card.project, card.runs, card.params)"
+            v-for="chip in card.chips"
             :key="chip.text"
             class="chip"
             :class="chip.cls"
@@ -269,6 +287,6 @@ watch(
       </RouterLink>
     </div>
 
-    <NewProjectModal :open="modalOpen" @close="modalOpen = false" />
+    <NewProjectModal :open="modalOpen" :section="sectionId" @close="modalOpen = false" />
   </div>
 </template>

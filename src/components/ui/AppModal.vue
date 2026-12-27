@@ -7,6 +7,8 @@ const props = defineProps<{
   open: boolean
   labelledBy?: string
   describedBy?: string
+  /** Широкое окно — для форм с большим числом полей. */
+  wide?: boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -71,6 +73,7 @@ onBeforeUnmount(() => {
       <div
         ref="dialog"
         class="modal-dialog"
+        :class="{ 'modal-dialog-wide': wide }"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="labelledBy"

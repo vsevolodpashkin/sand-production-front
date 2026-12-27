@@ -1,6 +1,6 @@
 /**
  * Дерево разделов личного кабинета.
- * Доступен раздел «Фильтры»; остальные четыре — заглушки «скоро»
+ * Доступны разделы «Геомеханика» и «Фильтры»; остальные три — заглушки «скоро»
  * (в макете они также не реализованы).
  */
 
@@ -20,17 +20,12 @@ export const SECTIONS: SectionInfo[] = [
   {
     id: 'geomech',
     name: 'Геомеханика',
-    available: false,
+    available: true,
     icon: 'geomech',
     tagline: 'Устойчивость приствольной зоны пласта',
     description:
       'Расчёт безопасных депрессий: время начала разрушения, радиус зоны разрушения и приток песка при заданном режиме эксплуатации.',
-    planned: [
-      'Расчёт безопасных депрессий по критерию устойчивости ПЗП',
-      'Профиль радиуса зоны разрушения R(t)',
-      'Массовая доля песка в продукте Q_s(t)',
-      'Подбор режима эксплуатации по результатам расчёта'
-    ]
+    planned: []
   },
   {
     id: 'filters',
@@ -89,6 +84,13 @@ export const SECTIONS: SectionInfo[] = [
 ]
 
 export const DEFAULT_SECTION = 'filters'
+
+/** Разделы кабинета, для которых есть данные; остальные считаются «Фильтрами». */
+export type SectionKey = 'filters' | 'geomech'
+
+export function sectionKey(id: string | undefined): SectionKey {
+  return id === 'geomech' ? 'geomech' : 'filters'
+}
 
 export function sectionById(id: string | undefined): SectionInfo | undefined {
   return SECTIONS.find((s) => s.id === id)

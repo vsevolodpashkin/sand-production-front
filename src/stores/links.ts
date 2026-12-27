@@ -11,12 +11,12 @@ import { ref } from 'vue'
 
 const KEY = 'sp.links.v1'
 
-export type LinkKind = 'params' | 'filtration' | 'integrated'
+export type LinkKind = 'params' | 'filtration' | 'integrated' | 'failureParams' | 'failure'
 
 type LinksState = Record<LinkKind, Record<string, number>>
 
 function emptyState(): LinksState {
-  return { params: {}, filtration: {}, integrated: {} }
+  return { params: {}, filtration: {}, integrated: {}, failureParams: {}, failure: {} }
 }
 
 function read(): LinksState {

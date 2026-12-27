@@ -2,9 +2,10 @@
 import RunsTable from '@/components/cabinet/RunsTable.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import type { SectionKey } from '@/constants/sections'
 import type { Project, ProjectRun } from '@/domain/models'
 
-defineProps<{ project: Project; runs: ProjectRun[] }>()
+withDefaults(defineProps<{ project: Project; runs: ProjectRun[]; section?: SectionKey }>(), { section: 'filters' })
 
 const emit = defineEmits<{ 'new-run': [] }>()
 </script>
@@ -19,7 +20,7 @@ const emit = defineEmits<{ 'new-run': [] }>()
   </div>
 
   <div v-else>
-    <RunsTable :runs="runs" :project-id="project.id" :show-type="project.kind === 'series'" />
+    <RunsTable :runs="runs" :project-id="project.id" :section="section" :show-type="project.kind === 'series'" />
     <p class="table-note">
       Расчёт выполняется асинхронно: «В очереди» → «Выполняется» → «Завершён» или «Ошибка». Откройте расчёт, чтобы
       увидеть итоги, срезы и профили.

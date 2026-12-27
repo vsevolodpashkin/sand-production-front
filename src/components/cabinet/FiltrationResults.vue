@@ -33,10 +33,7 @@ const emit = defineEmits<{ 'update:view': [value: 'table' | 'charts']; 'update:r
 const projects = useProjectsStore()
 const toasts = useToastStore()
 
-const result = computed<FiltrationResult | null>(() => {
-  const value = projects.resultOf(props.run)
-  return value && 'snapshots' in value ? value : null
-})
+const result = computed<FiltrationResult | null>(() => projects.filtrationResultOf(props.run))
 
 const snapshots = computed<FiltrationSnapshotView[]>(() => result.value?.snapshots ?? [])
 
@@ -210,8 +207,7 @@ const chartCompare = computed<ChartSpec>(() => {
   return {
     height: 300,
     series: props.completed.map((run, i) => {
-      const value = projects.resultOf(run)
-      const snaps = value && 'snapshots' in value ? value.snapshots : []
+      const snaps = projects.filtrationResultOf(run)?.snapshots ?? []
       return {
         name: `#${run.id} · ${run.label}`,
         color: colors[i % colors.length],

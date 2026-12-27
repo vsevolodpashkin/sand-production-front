@@ -48,8 +48,7 @@ const otherLabel = computed(() => (otherCake.value ? 'с коркой' : 'без
 const ownLabel = computed(() => (props.runs[0]?.cakeEnabled ? 'С коркой' : 'Без корки'))
 
 function resultOf(run: ProjectRun): IntegratedResult | null {
-  const value = projects.resultOf(run)
-  return value && 'filledPercent' in value ? value : null
+  return projects.integratedResultOf(run)
 }
 
 watch(
