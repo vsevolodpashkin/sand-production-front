@@ -289,13 +289,37 @@ export interface AuthUser {
   emailVerified: boolean
 }
 
-export interface RegisterRequest {
-  login: string
+export type ApplicationStatus = 'NEW' | 'APPROVED' | 'REJECTED'
+
+export interface ApplicationRequest {
   email: string
-  password: string
+  /** Текст в свободной форме: кто вы и зачем нужен доступ. */
+  message: string
   /** Согласие на обработку персональных данных — обязательно. */
   consentAccepted: boolean
   policyVersion?: string
+  /** Honeypot: поле скрыто от пользователя и заполняется только ботами. */
+  website?: string
+}
+
+export interface RegistrationApplication {
+  id: number
+  email: string
+  /** Текст заявки; null после обработки. */
+  message: string | null
+  status: ApplicationStatus
+  createdAt: string
+  processedAt: string | null
+  processedByUserId: number | null
+  createdUserId: number | null
+}
+
+export interface CreateUserRequest {
+  login: string
+  email: string
+  role?: UserRole
+  /** Заявка, по которой создаётся учётная запись. */
+  applicationId?: number
 }
 
 export interface MessageResponse {
@@ -328,8 +352,13 @@ export interface UpdateUserRequest {
 }
 
 export type AuditAction =
-  | 'REGISTER'
-  | 'EMAIL_VERIFIED'
+  | 'APPLICATION_SUBMITTED'
+  | 'APPLICATION_APPROVED'
+  | 'APPLICATION_REJECTED'
+  | 'APPLICATION_DELETED'
+  | 'USER_CREATED_BY_ADMIN'
+  | 'USER_INVITED'
+  | 'ACCOUNT_ACTIVATED'
   | 'LOGIN_SUCCESS'
   | 'LOGIN_FAILED'
   | 'LOGOUT'

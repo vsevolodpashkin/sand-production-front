@@ -5,10 +5,13 @@
 import { request } from '@/api/client'
 import type {
   AdminUser,
+  ApplicationRequest,
+  ApplicationStatus,
   AuditAction,
   AuditEvent,
   AuthSessionInfo,
   AuthUser,
+  CreateUserRequest,
   CreateWellRequest,
   FailureCalculateRequest,
   FailureCalculation,
@@ -23,7 +26,7 @@ import type {
   IntegratedRun,
   IntegratedSnapshot,
   MessageResponse,
-  RegisterRequest,
+  RegistrationApplication,
   UpdateUserRequest,
   Well,
   WellboreFillingParams
@@ -84,10 +87,12 @@ export const authApi = {
   me: () => request<AuthUser>(`${API}/auth/me`),
   login: (login: string, password: string) =>
     request<AuthUser>(`${API}/auth/login`, { method: 'POST', body: { login, password } }),
-  register: (body: RegisterRequest) =>
-    request<MessageResponse>(`${API}/auth/register`, { method: 'POST', body }),
-  verifyEmail: (token: string) =>
-    request<void>(`${API}/auth/verify-email`, { method: 'POST', body: { token } }),
+  /** Заявка на получение доступа: email и текст в свободной форме. */
+  submitApplication: (body: ApplicationRequest) =>
+    request<MessageResponse>(`${API}/auth/applications`, { method: 'POST', body }),
+  /** Установка пароля и активация учётной записи по ссылке-приглашению. */
+  activate: (token: string, password: string, consentAccepted: boolean, policyVersion?: string) =>
+    request<void>(`${API}/auth/activate`, { method: 'POST', body: { token, password, consentAccepted, policyVersion } }),
   refresh: () => request<AuthUser>(`${API}/auth/refresh`, { method: 'POST' }),
   logout: () => request<void>(`${API}/auth/logout`, { method: 'POST' }),
   logoutAll: () => request<void>(`${API}/auth/logout-all`, { method: 'POST' }),
@@ -105,8 +110,17 @@ export const authApi = {
 /** Административные операции (роль ADMIN). */
 export const adminApi = {
   users: (query?: string) => request<AdminUser[]>(`${API}/admin/users`, { query: { query } }),
+  /** Создание учётной записи (по заявке или без неё) с отправкой приглашения. */
+  createUser: (body: CreateUserRequest) => request<AdminUser>(`${API}/admin/users`, { method: 'POST', body }),
   updateUser: (id: number, body: UpdateUserRequest) =>
     request<AdminUser>(`${API}/admin/users/${id}`, { method: 'PATCH', body }),
+  /** Повторная отправка приглашения неактивированной учётной записи. */
+  resendInvite: (id: number) => request<void>(`${API}/admin/users/${id}/invite`, { method: 'POST' }),
+  applications: (status?: ApplicationStatus) =>
+    request<RegistrationApplication[]>(`${API}/admin/applications`, { query: { status } }),
+  rejectApplication: (id: number) =>
+    request<RegistrationApplication>(`${API}/admin/applications/${id}/reject`, { method: 'POST' }),
+  deleteApplication: (id: number) => request<void>(`${API}/admin/applications/${id}`, { method: 'DELETE' }),
   audit: (params: { userId?: number; action?: AuditAction; limit?: number } = {}) =>
     request<AuditEvent[]>(`${API}/admin/audit`, { query: { ...params } })
 }

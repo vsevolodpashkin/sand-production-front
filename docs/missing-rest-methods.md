@@ -18,12 +18,15 @@
 
 Авторизация переведена на backend (этапы 1–2 плана аутентификации):
 
-- `POST /api/v1/auth/register` — логин, email, пароль, согласие на обработку ПДн → `201`, письмо для подтверждения;
-- `POST /api/v1/auth/verify-email`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`,
+- `POST /api/v1/auth/applications` — заявка на доступ: email, текст в свободной форме, согласие → `202`;
+- `POST /api/v1/auth/activate` — установка пароля по приглашению, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`,
   `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all`, `GET /api/v1/auth/me`;
 - `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/change-password`;
 - `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}`, `DELETE /api/v1/auth/me`;
-- `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}`, `GET /api/v1/admin/audit` (роль `ADMIN`).
+- `GET /api/v1/admin/users`, `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}`,
+  `POST /api/v1/admin/users/{id}/invite`, `GET /api/v1/admin/applications`,
+  `POST /api/v1/admin/applications/{id}/reject`, `DELETE /api/v1/admin/applications/{id}`,
+  `GET /api/v1/admin/audit` (роль `ADMIN`).
 
 Токены передаются в HttpOnly-cookie (`sp_access`, `sp_refresh`), в теле ответов их нет.
 Все изменяющие запросы защищены CSRF-токеном: cookie `XSRF-TOKEN` + заголовок `X-XSRF-TOKEN`.

@@ -25,9 +25,9 @@ const year = new Date().getFullYear()
 /* ---------------------------------------------------------------------- */
 
 const authOpen = ref(false)
-const authTab = ref<'login' | 'register'>('login')
+const authTab = ref<'login' | 'application'>('login')
 
-function openAuth(tab: 'login' | 'register' = 'login'): void {
+function openAuth(tab: 'login' | 'application' = 'login'): void {
   if (auth.isAuthenticated) {
     router.push({ name: 'section', params: { section: 'filters' } })
     return
@@ -39,7 +39,7 @@ function openAuth(tab: 'login' | 'register' = 'login'): void {
 watch(
   () => route.query.auth,
   (value) => {
-    if (value === 'login' || value === 'register') openAuth(value)
+    if (value === 'login' || value === 'application') openAuth(value)
   },
   { immediate: true }
 )
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
           </div>
           <p class="hero__hint">
             <AppIcon name="lock" :size="15" />
-            Доступ по логину и паролю · регистрация за минуту
+            Доступ по логину и паролю · заявка на доступ за минуту
           </p>
         </div>
 
@@ -890,7 +890,7 @@ onBeforeUnmount(() => {
                 Войти
                 <AppIcon name="arrow-right" />
               </button>
-              <button class="btn btn-secondary btn-lg" type="button" @click="openAuth('register')">
+              <button class="btn btn-secondary btn-lg" type="button" @click="openAuth('application')">
                 Создать учётную запись
               </button>
             </template>

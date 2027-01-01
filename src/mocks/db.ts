@@ -23,6 +23,8 @@ export interface MockUser {
   password: string
   email: string
   role: UserRole
+  /** Неактивированная учётная запись, созданная администратором. */
+  status?: 'ACTIVE' | 'PENDING_EMAIL'
 }
 
 export interface MockDb {

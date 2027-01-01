@@ -11,7 +11,7 @@ import { computed, ref } from 'vue'
 
 import { authApi } from '@/api/endpoints'
 import { setUnauthorizedHandler } from '@/api/client'
-import type { AuthUser, MessageResponse, RegisterRequest } from '@/api/types'
+import type { ApplicationRequest, AuthUser, MessageResponse } from '@/api/types'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
@@ -47,11 +47,11 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** Регистрация не выполняет вход: на email отправляется ссылка для подтверждения. */
-  async function register(input: RegisterRequest): Promise<MessageResponse> {
+  /** Заявка на получение доступа: учётная запись создаётся администратором. */
+  async function submitApplication(input: ApplicationRequest): Promise<MessageResponse> {
     busy.value = true
     try {
-      return await authApi.register(input)
+      return await authApi.submitApplication(input)
     } finally {
       busy.value = false
     }
@@ -87,7 +87,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAdmin,
     bootstrap,
     login,
-    register,
+    submitApplication,
     forgotPassword,
     logout,
     clear

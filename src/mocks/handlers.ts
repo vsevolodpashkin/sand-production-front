@@ -26,6 +26,7 @@ import type {
   FiltrationParams,
   FiltrationParamsRequest,
   IntegratedRun,
+  RegistrationApplication,
   UserRole,
   Well
 } from '@/api/types'
@@ -71,7 +72,7 @@ function isPositive(value: unknown): boolean {
 
 const MOCK_SESSION_KEY = 'sp.mock.session'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const REGISTER_MESSAGE = 'На указанный адрес отправлено письмо для подтверждения email'
+const APPLICATION_MESSAGE = 'Заявка принята. Администратор рассмотрит её и свяжется с вами по электронной почте.'
 const FORGOT_MESSAGE = 'Если указанный адрес зарегистрирован, на него отправлено письмо со ссылкой для смены пароля'
 
 /**
@@ -97,11 +98,14 @@ function mockAdminUsers(): AdminUser[] {
     login: user.login,
     email: user.email,
     role: user.role,
-    status: 'ACTIVE' as const,
-    emailVerified: true,
+    status: user.status ?? 'ACTIVE',
+    emailVerified: user.status !== 'PENDING_EMAIL',
     createdAt: new Date().toISOString()
   }))
 }
+
+/** Заявки на доступ, созданные через мок. */
+const mockApplications: RegistrationApplication[] = []
 
 const authHandlers = [
   http.get(`${API}/auth/me`, () => {
@@ -124,27 +128,42 @@ const authHandlers = [
     return HttpResponse.json(mockUserResponse(login))
   }),
 
-  http.post(`${API}/auth/register`, async ({ request }) => {
-    const body = await readJson<{ login?: string; email?: string; password?: string; consentAccepted?: boolean }>(request)
-    const login = (body.login ?? '').trim().toLowerCase()
+  http.post(`${API}/auth/applications`, async ({ request }) => {
+    const body = await readJson<{
+      email?: string
+      message?: string
+      consentAccepted?: boolean
+      website?: string
+    }>(request)
     const email = (body.email ?? '').trim().toLowerCase()
-    const password = body.password ?? ''
+    const message = (body.message ?? '').trim()
 
     const messages: string[] = []
-    if (!LOGIN_RE.test(login)) messages.push('login: 3–32 символа, латиница, цифры, точка, дефис или подчёркивание')
     if (!EMAIL_RE.test(email)) messages.push('email must be a valid email address')
-    if (password.length < 8) messages.push('password must be 8–128 characters')
-    if (!body.consentAccepted) messages.push('Для регистрации необходимо согласие на обработку персональных данных')
+    if (message.length < 10 || message.length > 2000) messages.push('message must be 10–2000 characters')
+    if (!body.consentAccepted) {
+      messages.push('Для отправки заявки необходимо согласие на обработку персональных данных')
+    }
     if (messages.length) return badRequest(messages.join('; '))
 
-    // Ответ не раскрывает, заняты ли логин или адрес.
-    if (!db.users.some((u) => u.login === login || u.email === email)) {
-      db.users.push({ login, password, email, role: 'USER' })
+    // Ответ всегда одинаковый; honeypot и повторные заявки не сохраняются.
+    const duplicate = mockApplications.some((item) => item.email === email && item.status === 'NEW')
+    if (!body.website && !duplicate) {
+      mockApplications.push({
+        id: nextId(mockApplications),
+        email,
+        message,
+        status: 'NEW',
+        createdAt: new Date().toISOString(),
+        processedAt: null,
+        processedByUserId: null,
+        createdUserId: null
+      })
     }
-    return HttpResponse.json({ message: REGISTER_MESSAGE }, { status: 201 })
+    return HttpResponse.json({ message: APPLICATION_MESSAGE }, { status: 202 })
   }),
 
-  http.post(`${API}/auth/verify-email`, () => new Response(null, { status: 204 })),
+  http.post(`${API}/auth/activate`, () => new Response(null, { status: 204 })),
 
   http.post(`${API}/auth/refresh`, () => {
     const login = currentMockLogin()
@@ -179,13 +198,65 @@ const authHandlers = [
 
   http.get(`${API}/admin/users`, () => HttpResponse.json(mockAdminUsers())),
 
+  http.post(`${API}/admin/users`, async ({ request }) => {
+    const body = await readJson<{ login?: string; email?: string; role?: UserRole; applicationId?: number }>(request)
+    const login = (body.login ?? '').trim().toLowerCase()
+    const email = (body.email ?? '').trim().toLowerCase()
+    if (!LOGIN_RE.test(login)) return badRequest('login: 3–32 символа, латиница, цифры, точка, дефис или подчёркивание')
+    if (!EMAIL_RE.test(email)) return badRequest('email must be a valid email address')
+    if (db.users.some((user) => user.login === login)) return apiError(409, 'Conflict', 'Логин уже занят')
+    if (db.users.some((user) => user.email === email)) {
+      return apiError(409, 'Conflict', 'Адрес электронной почты уже используется')
+    }
+
+    const application = mockApplications.find((item) => item.id === body.applicationId)
+    if (application) {
+      if (application.status !== 'NEW') return apiError(409, 'Conflict', 'Заявка уже обработана')
+      if (application.email !== email) {
+        return badRequest('Email учётной записи должен совпадать с email заявки')
+      }
+    }
+
+    db.users.push({ login, password: '', email, role: body.role ?? 'USER', status: 'PENDING_EMAIL' })
+    const created = mockAdminUsers().find((user) => user.login === login)
+    if (application) {
+      application.status = 'APPROVED'
+      application.message = null
+      application.processedAt = new Date().toISOString()
+      application.createdUserId = created?.id ?? null
+    }
+    return HttpResponse.json(created, { status: 201 })
+  }),
+
   http.patch(`${API}/admin/users/:id`, async ({ params, request }) => {
     const id = Number(params.id)
     const body = await readJson<{ role?: UserRole; status?: string }>(request)
     const user = db.users[id - 1]
     if (!user) return notFound(`Пользователь ${params.id} не найден`)
     if (body.role) user.role = body.role
+    if (body.status === 'ACTIVE') user.status = 'ACTIVE'
     return HttpResponse.json(mockAdminUsers()[id - 1])
+  }),
+
+  http.post(`${API}/admin/users/:id/invite`, () => new Response(null, { status: 204 })),
+
+  http.get(`${API}/admin/applications`, () => HttpResponse.json(mockApplications)),
+
+  http.post(`${API}/admin/applications/:id/reject`, ({ params }) => {
+    const application = mockApplications.find((item) => item.id === Number(params.id))
+    if (!application) return notFound(`Заявка ${params.id} не найдена`)
+    if (application.status !== 'NEW') return apiError(409, 'Conflict', 'Заявка уже обработана')
+    application.status = 'REJECTED'
+    application.message = null
+    application.processedAt = new Date().toISOString()
+    return HttpResponse.json(application)
+  }),
+
+  http.delete(`${API}/admin/applications/:id`, ({ params }) => {
+    const index = mockApplications.findIndex((item) => item.id === Number(params.id))
+    if (index < 0) return notFound(`Заявка ${params.id} не найдена`)
+    mockApplications.splice(index, 1)
+    return new Response(null, { status: 204 })
   }),
 
   http.get(`${API}/admin/audit`, () => HttpResponse.json([]))

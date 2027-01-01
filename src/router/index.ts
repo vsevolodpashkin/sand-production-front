@@ -15,9 +15,9 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/PrivacyPage.vue')
   },
   {
-    path: '/verify-email',
-    name: 'verify-email',
-    component: () => import('@/pages/VerifyEmailPage.vue')
+    path: '/activate',
+    name: 'activate',
+    component: () => import('@/pages/ActivatePage.vue')
   },
   {
     path: '/reset-password',
