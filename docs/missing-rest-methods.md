@@ -14,28 +14,24 @@
 
 ---
 
-## 1. Авторизация (P0)
+## 1. Авторизация — реализовано
 
-В спецификации `security: []` — все эндпоинты публичны. В макете и в интерфейсе
-есть вход, регистрация и демо-вход; без серверной авторизации они работают
-только на моках.
+Авторизация переведена на backend (этапы 1–2 плана аутентификации):
 
-| Метод | Назначение | Предлагаемый контракт |
-|---|---|---|
-| `POST /api/v1/auth/login` | Вход по логину и паролю | Тело `{ "login": string, "password": string }` → `200 { "token": string, "user": { "login", "name", "role" } }`; `400` — формат, `401` — неверная пара |
-| `POST /api/v1/auth/register` | Регистрация | Тело `{ "login", "password" }` → `201` как у `login`; `400` — формат, `409` — логин занят |
-| `GET /api/v1/auth/me` | Текущий пользователь по токену | `200 { "login", "name", "role" }`; `401` без токена |
-| `POST /api/v1/auth/logout` | Завершение сессии | `204` |
+- `POST /api/v1/auth/applications` — заявка на доступ: email, текст в свободной форме, согласие → `202`;
+- `POST /api/v1/auth/activate` — установка пароля по приглашению, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`,
+  `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all`, `GET /api/v1/auth/me`;
+- `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/change-password`;
+- `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}`, `DELETE /api/v1/auth/me`;
+- `GET /api/v1/admin/users`, `POST /api/v1/admin/users`, `PATCH /api/v1/admin/users/{id}`,
+  `POST /api/v1/admin/users/{id}/invite`, `GET /api/v1/admin/applications`,
+  `POST /api/v1/admin/applications/{id}/reject`, `DELETE /api/v1/admin/applications/{id}`,
+  `GET /api/v1/admin/audit` (роль `ADMIN`).
 
-Требования:
-
-- авторизация по `Authorization: Bearer <token>` для всех `/api/v1/**`;
-- коды `401`/`403` в `GlobalExceptionHandler` (сейчас всё, кроме 400 и 404, → 500);
-- хранение паролей — только хэш; фронтенд пароль не сохраняет.
-
-**Как сейчас:** вход и регистрация работают через моки; «Демо-вход без
-регистрации» создаёт локальную сессию без обращения к API. С реальным backend
-вход вернёт `404`, и пользователь увидит сообщение об ошибке.
+Токены передаются в HttpOnly-cookie (`sp_access`, `sp_refresh`), в теле ответов их нет.
+Все изменяющие запросы защищены CSRF-токеном: cookie `XSRF-TOKEN` + заголовок `X-XSRF-TOKEN`.
+Проекты, наборы и расчёты принадлежат пользователю (`ownerId`); администратор видит все
+проекты и расчёты, но не изменяет чужие.
 
 ---
 

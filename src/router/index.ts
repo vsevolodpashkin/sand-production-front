@@ -10,11 +10,37 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/LandingPage.vue')
   },
   {
+    path: '/privacy',
+    name: 'privacy',
+    component: () => import('@/pages/PrivacyPage.vue')
+  },
+  {
+    path: '/activate',
+    name: 'activate',
+    component: () => import('@/pages/ActivatePage.vue')
+  },
+  {
+    path: '/reset-password',
+    name: 'reset-password',
+    component: () => import('@/pages/ResetPasswordPage.vue')
+  },
+  {
     path: '/app',
     component: () => import('@/components/layout/CabinetLayout.vue'),
     meta: { requiresAuth: true },
     children: [
       { path: '', redirect: { name: 'section', params: { section: DEFAULT_SECTION } } },
+      {
+        path: 'profile',
+        name: 'profile',
+        component: () => import('@/pages/cabinet/ProfilePage.vue')
+      },
+      {
+        path: 'admin',
+        name: 'admin',
+        component: () => import('@/pages/cabinet/AdminPage.vue'),
+        meta: { requiresAdmin: true }
+      },
       {
         path: ':section',
         name: 'section',
@@ -50,11 +76,16 @@ const router = createRouter({
   }
 })
 
-router.beforeEach((to) => {
-  if (!to.meta.requiresAuth) return true
+router.beforeEach(async (to) => {
+  if (!to.matched.some((record) => record.meta.requiresAuth)) return true
+
   const auth = useAuthStore()
+  await auth.bootstrap()
   if (!auth.isAuthenticated) {
     return { name: 'landing', query: { auth: 'login' }, replace: true }
+  }
+  if (to.matched.some((record) => record.meta.requiresAdmin) && !auth.isAdmin) {
+    return { name: 'section', params: { section: DEFAULT_SECTION }, replace: true }
   }
   return true
 })

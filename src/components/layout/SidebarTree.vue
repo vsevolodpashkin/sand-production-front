@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { SECTIONS } from '@/constants/sections'
+import { useAuthStore } from '@/stores/auth'
 import { useProjectsStore } from '@/stores/projects'
 
 const route = useRoute()
 const router = useRouter()
 const projects = useProjectsStore()
+const auth = useAuthStore()
 
 const open = ref(true)
 const tree = ref<HTMLElement | null>(null)
@@ -74,6 +76,26 @@ function onKeydown(ev: KeyboardEvent): void {
         <span v-if="section.available" class="tree-count" title="Проектов">{{ projects.projects.length }}</span>
         <span v-else class="tree-meta">скоро</span>
       </button>
+    </div>
+
+    <div class="tree-account">
+      <RouterLink
+        class="tree-item"
+        :to="{ name: 'profile' }"
+        :aria-current="route.name === 'profile' ? 'page' : undefined"
+      >
+        <AppIcon name="user" :size="18" />
+        <span>Профиль</span>
+      </RouterLink>
+      <RouterLink
+        v-if="auth.isAdmin"
+        class="tree-item"
+        :to="{ name: 'admin' }"
+        :aria-current="route.name === 'admin' ? 'page' : undefined"
+      >
+        <AppIcon name="key" :size="18" />
+        <span>Администрирование</span>
+      </RouterLink>
     </div>
   </div>
 </template>

@@ -5,62 +5,63 @@ import { useRouter } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppModal from '@/components/ui/AppModal.vue'
 import { ApiRequestError } from '@/api/client'
+import { POLICY_VERSION } from '@/constants/legal'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toasts'
 
-const props = defineProps<{ open: boolean; tab?: 'login' | 'register' }>()
+type Tab = 'login' | 'application' | 'forgot'
+
+const MESSAGE_MAX = 2000
+const MESSAGE_MIN = 10
+
+const props = defineProps<{ open: boolean; tab?: 'login' | 'application' }>()
 const emit = defineEmits<{ close: [] }>()
 
 const router = useRouter()
 const auth = useAuthStore()
 const toasts = useToastStore()
 
-const LOGIN_RE = /^[A-Za-z0-9._@+-]{3,32}$/
-const LOGIN_ERROR = 'Логин: 3–32 символа, латиница, цифры, . _ - @'
-const METER_TEXT = ['Введите пароль', 'Слабый', 'Средний', 'Хороший', 'Надёжный']
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-const COPY = {
+const COPY: Record<Tab, { title: string; subtitle: string }> = {
   login: {
     title: 'Вход в sand-production',
-    subtitle: 'Введите логин и пароль, выданные администратором, или создайте новую учётную запись.'
+    subtitle: 'Введите логин или email и пароль учётной записи.'
   },
-  register: {
-    title: 'Регистрация',
-    subtitle: 'Создайте пару логин/пароль для доступа к личному кабинету.'
+  application: {
+    title: 'Заявка на доступ',
+    subtitle:
+      'Учётные записи создаёт администратор. Оставьте заявку — мы свяжемся с вами по электронной почте.'
+  },
+  forgot: {
+    title: 'Восстановление пароля',
+    subtitle: 'Укажите email учётной записи — на него придёт ссылка для смены пароля.'
   }
 }
 
-const activeTab = ref<'login' | 'register'>('login')
-const loginForm = reactive({ login: '', password: '', remember: true })
-const registerForm = reactive({ login: '', password: '', confirm: '' })
+const activeTab = ref<Tab>('login')
+const loginForm = reactive({ login: '', password: '' })
+const applicationForm = reactive({ email: '', message: '', consent: false, website: '' })
+const forgotForm = reactive({ email: '' })
 const errors = reactive<Record<string, string>>({})
 const formError = ref('')
-const shown = reactive({ loginPassword: false, regPassword: false, regConfirm: false })
+const notice = ref('')
+const shown = reactive({ loginPassword: false })
 
 const copy = computed(() => COPY[activeTab.value])
-
-const passwordScore = computed(() => {
-  const value = registerForm.password
-  if (!value) return 0
-  let score = 0
-  if (value.length >= 8) score += 1
-  if (value.length >= 12) score += 1
-  if (/[a-zа-я]/.test(value) && /[A-ZА-Я]/.test(value)) score += 1
-  if (/\d/.test(value)) score += 1
-  if (/[^\w\s]/.test(value)) score += 1
-  return Math.min(4, score)
-})
+const messageLength = computed(() => applicationForm.message.trim().length)
 
 function clearErrors(): void {
   for (const key of Object.keys(errors)) delete errors[key]
   formError.value = ''
+  notice.value = ''
 }
 
 watch(
   () => props.open,
   (open) => {
     if (open) {
-      activeTab.value = props.tab === 'register' ? 'register' : 'login'
+      activeTab.value = props.tab === 'application' ? 'application' : 'login'
       clearErrors()
     }
   }
@@ -68,23 +69,23 @@ watch(
 
 watch(activeTab, clearErrors)
 
-function setTab(tab: 'login' | 'register'): void {
+function setTab(tab: Tab): void {
   activeTab.value = tab
 }
 
-function errorOf(error: unknown): string {
+function errorOf(error: unknown, fallback: string): string {
   if (error instanceof ApiRequestError) {
-    if (error.status === 0) return 'Сервер авторизации недоступен. Проверьте подключение или используйте демо-вход.'
+    if (error.status === 0) return 'Сервер недоступен. Проверьте подключение.'
     return error.message
   }
-  return 'Не удалось выполнить вход'
+  return fallback
 }
 
 async function submitLogin(): Promise<void> {
   clearErrors()
   let ok = true
-  if (!LOGIN_RE.test(loginForm.login.trim())) {
-    errors['login-username'] = LOGIN_ERROR
+  if (!loginForm.login.trim()) {
+    errors['login-username'] = 'Введите логин или email'
     ok = false
   }
   if (!loginForm.password) {
@@ -99,46 +100,63 @@ async function submitLogin(): Promise<void> {
     emit('close')
     await router.push({ name: 'section', params: { section: 'filters' } })
   } catch (error) {
-    formError.value = errorOf(error)
+    formError.value = errorOf(error, 'Не удалось выполнить вход')
   }
 }
 
-async function submitRegister(): Promise<void> {
+async function submitApplication(): Promise<void> {
   clearErrors()
   let ok = true
-  if (!LOGIN_RE.test(registerForm.login.trim())) {
-    errors['reg-username'] = LOGIN_ERROR
+  if (!EMAIL_RE.test(applicationForm.email.trim())) {
+    errors['application-email'] = 'Укажите корректный адрес электронной почты'
     ok = false
   }
-  if (registerForm.password.length < 8) {
-    errors['reg-password'] = 'Минимум 8 символов'
+  if (messageLength.value < MESSAGE_MIN) {
+    errors['application-message'] = `Опишите, зачем нужен доступ: минимум ${MESSAGE_MIN} символов`
     ok = false
   }
-  if (registerForm.confirm !== registerForm.password) {
-    errors['reg-confirm'] = 'Пароли не совпадают'
+  if (messageLength.value > MESSAGE_MAX) {
+    errors['application-message'] = `Слишком длинный текст: максимум ${MESSAGE_MAX} символов`
+    ok = false
+  }
+  if (!applicationForm.consent) {
+    errors['application-consent'] = 'Для отправки заявки необходимо согласие на обработку персональных данных'
     ok = false
   }
   if (!ok) return
 
   try {
-    await auth.register(registerForm.login.trim(), registerForm.password)
-    toasts.push('Учётная запись создана', 'check')
-    emit('close')
-    await router.push({ name: 'section', params: { section: 'filters' } })
+    const response = await auth.submitApplication({
+      email: applicationForm.email.trim(),
+      message: applicationForm.message.trim(),
+      consentAccepted: true,
+      policyVersion: POLICY_VERSION,
+      website: applicationForm.website
+    })
+    applicationForm.email = ''
+    applicationForm.message = ''
+    applicationForm.consent = false
+    applicationForm.website = ''
+    notice.value = response.message
+    toasts.push('Заявка отправлена', 'inbox')
   } catch (error) {
-    if (error instanceof ApiRequestError && error.status === 400 && /логин/i.test(error.message)) {
-      errors['reg-username'] = error.message
-    } else {
-      formError.value = errorOf(error)
-    }
+    formError.value = errorOf(error, 'Не удалось отправить заявку')
   }
 }
 
-async function demoLogin(): Promise<void> {
-  auth.demoLogin()
-  toasts.push('Открыт демо-режим', 'info')
-  emit('close')
-  await router.push({ name: 'section', params: { section: 'filters' } })
+async function submitForgot(): Promise<void> {
+  clearErrors()
+  if (!EMAIL_RE.test(forgotForm.email.trim())) {
+    errors['forgot-email'] = 'Укажите корректный адрес электронной почты'
+    return
+  }
+  try {
+    const response = await auth.forgotPassword(forgotForm.email.trim())
+    forgotForm.email = ''
+    notice.value = response.message
+  } catch (error) {
+    formError.value = errorOf(error, 'Не удалось отправить письмо')
+  }
 }
 </script>
 
@@ -150,7 +168,7 @@ async function demoLogin(): Promise<void> {
       <p id="auth-subtitle">{{ copy.subtitle }}</p>
     </div>
 
-    <div class="segmented segmented-block" role="tablist" aria-label="Режим авторизации">
+    <div v-if="activeTab !== 'forgot'" class="segmented segmented-block" role="tablist" aria-label="Режим авторизации">
       <button
         type="button"
         role="tab"
@@ -163,17 +181,17 @@ async function demoLogin(): Promise<void> {
       <button
         type="button"
         role="tab"
-        id="auth-tab-register"
-        :aria-selected="activeTab === 'register'"
-        @click="setTab('register')"
+        id="auth-tab-application"
+        :aria-selected="activeTab === 'application'"
+        @click="setTab('application')"
       >
-        Регистрация
+        Оставить заявку
       </button>
     </div>
 
     <form v-if="activeTab === 'login'" class="modal-form" novalidate @submit.prevent="submitLogin">
       <div class="field">
-        <label class="field-label" for="login-username">Логин</label>
+        <label class="field-label" for="login-username">Логин или email</label>
         <input
           v-model="loginForm.login"
           class="input"
@@ -214,95 +232,140 @@ async function demoLogin(): Promise<void> {
         </div>
         <div class="field-error" id="login-password-error" aria-live="polite">{{ errors['login-password'] }}</div>
       </div>
-      <label class="checkbox">
-        <input v-model="loginForm.remember" type="checkbox" id="login-remember" />
-        Запомнить меня на этом устройстве
-      </label>
       <div v-if="formError" class="field-error" role="alert">{{ formError }}</div>
       <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="auth.busy">Войти</button>
-      <div class="divider">или</div>
-      <button class="btn btn-secondary btn-block" type="button" @click="demoLogin">
-        Демо-вход без регистрации
-      </button>
+      <button class="btn btn-ghost btn-block" type="button" @click="setTab('forgot')">Забыли пароль?</button>
     </form>
 
-    <form v-else class="modal-form" novalidate @submit.prevent="submitRegister">
+    <form v-else-if="activeTab === 'application'" class="modal-form" novalidate @submit.prevent="submitApplication">
+      <div v-if="notice" class="alert alert-info" role="status">
+        <AppIcon name="inbox" :size="18" />
+        <div>{{ notice }}</div>
+      </div>
+
       <div class="field">
-        <label class="field-label" for="reg-username">Логин</label>
+        <label class="field-label" for="application-email">Электронная почта</label>
         <input
-          v-model="registerForm.login"
+          v-model="applicationForm.email"
           class="input"
-          id="reg-username"
-          name="username"
-          type="text"
-          autocomplete="username"
-          placeholder="engineer"
-          :aria-invalid="!!errors['reg-username']"
-          aria-describedby="reg-username-error"
+          id="application-email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          placeholder="engineer@example.com"
+          :aria-invalid="!!errors['application-email']"
+          aria-describedby="application-email-error"
           required
         />
-        <div class="field-error" id="reg-username-error" aria-live="polite">{{ errors['reg-username'] }}</div>
+        <div class="field-hint">На этот адрес придёт приглашение, когда администратор создаст учётную запись.</div>
+        <div class="field-error" id="application-email-error" aria-live="polite">{{ errors['application-email'] }}</div>
       </div>
+
       <div class="field">
-        <label class="field-label" for="reg-password">Пароль</label>
-        <div class="input-group">
-          <input
-            v-model="registerForm.password"
-            class="input"
-            id="reg-password"
-            name="password"
-            :type="shown.regPassword ? 'text' : 'password'"
-            autocomplete="new-password"
-            placeholder="Минимум 8 символов"
-            :aria-invalid="!!errors['reg-password']"
-            aria-describedby="reg-password-error"
-            required
-          />
-          <button
-            class="input-affix"
-            type="button"
-            :aria-label="shown.regPassword ? 'Скрыть пароль' : 'Показать пароль'"
-            @click="shown.regPassword = !shown.regPassword"
-          >
-            <AppIcon :name="shown.regPassword ? 'eye-off' : 'eye'" />
-          </button>
+        <label class="field-label" for="application-message">Информация о себе и задаче</label>
+        <textarea
+          v-model="applicationForm.message"
+          class="input"
+          id="application-message"
+          name="message"
+          rows="5"
+          :maxlength="MESSAGE_MAX"
+          placeholder="Организация, должность, какие расчёты планируете выполнять"
+          :aria-invalid="!!errors['application-message']"
+          aria-describedby="application-message-hint application-message-error"
+          required
+        ></textarea>
+        <div class="field-hint" id="application-message-hint">
+          {{ messageLength }} / {{ MESSAGE_MAX }} символов. Не указывайте паспортные данные, адреса и другие сведения,
+          которые не нужны для предоставления доступа.
         </div>
-        <div class="password-meter" :data-score="passwordScore" aria-hidden="true">
-          <i></i><i></i><i></i><i></i>
+        <div class="field-error" id="application-message-error" aria-live="polite">
+          {{ errors['application-message'] }}
         </div>
-        <div class="field-hint">{{ METER_TEXT[passwordScore] }}</div>
-        <div class="field-error" id="reg-password-error" aria-live="polite">{{ errors['reg-password'] }}</div>
       </div>
+
+      <!-- Honeypot: поле скрыто от пользователя и заполняется только ботами. -->
+      <div class="hp" aria-hidden="true">
+        <label for="application-website">Сайт</label>
+        <input
+          v-model="applicationForm.website"
+          id="application-website"
+          name="website"
+          type="text"
+          tabindex="-1"
+          autocomplete="off"
+        />
+      </div>
+
       <div class="field">
-        <label class="field-label" for="reg-confirm">Повторите пароль</label>
-        <div class="input-group">
+        <label class="checkbox">
           <input
-            v-model="registerForm.confirm"
-            class="input"
-            id="reg-confirm"
-            name="confirm"
-            :type="shown.regConfirm ? 'text' : 'password'"
-            autocomplete="new-password"
-            placeholder="••••••••"
-            :aria-invalid="!!errors['reg-confirm']"
-            aria-describedby="reg-confirm-error"
-            required
+            v-model="applicationForm.consent"
+            type="checkbox"
+            id="application-consent"
+            :aria-invalid="!!errors['application-consent']"
+            aria-describedby="application-consent-error"
           />
-          <button
-            class="input-affix"
-            type="button"
-            :aria-label="shown.regConfirm ? 'Скрыть пароль' : 'Показать пароль'"
-            @click="shown.regConfirm = !shown.regConfirm"
-          >
-            <AppIcon :name="shown.regConfirm ? 'eye-off' : 'eye'" />
-          </button>
+          <span>
+            Я даю согласие на обработку персональных данных в соответствии с
+            <a href="/privacy" target="_blank" rel="noopener">Политикой обработки персональных данных</a>
+          </span>
+        </label>
+        <div class="field-error" id="application-consent-error" aria-live="polite">
+          {{ errors['application-consent'] }}
         </div>
-        <div class="field-error" id="reg-confirm-error" aria-live="polite">{{ errors['reg-confirm'] }}</div>
       </div>
+
       <div v-if="formError" class="field-error" role="alert">{{ formError }}</div>
-      <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="auth.busy">Создать учётную запись</button>
+      <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="auth.busy">Отправить заявку</button>
     </form>
 
-    <div class="modal-foot">Демо-режим: подойдёт любая пара логин/пароль. Пароль не сохраняется.</div>
+    <form v-else class="modal-form" novalidate @submit.prevent="submitForgot">
+      <div v-if="notice" class="alert alert-info" role="status">
+        <AppIcon name="inbox" :size="18" />
+        <div>{{ notice }}</div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="forgot-email">Электронная почта</label>
+        <input
+          v-model="forgotForm.email"
+          class="input"
+          id="forgot-email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          placeholder="engineer@example.com"
+          :aria-invalid="!!errors['forgot-email']"
+          aria-describedby="forgot-email-error"
+          required
+        />
+        <div class="field-error" id="forgot-email-error" aria-live="polite">{{ errors['forgot-email'] }}</div>
+      </div>
+
+      <div v-if="formError" class="field-error" role="alert">{{ formError }}</div>
+      <button class="btn btn-primary btn-lg btn-block" type="submit" :disabled="auth.busy">Отправить ссылку</button>
+      <button class="btn btn-ghost btn-block" type="button" @click="setTab('login')">Вернуться ко входу</button>
+    </form>
+
+    <div class="modal-foot">
+      Пароль передаётся по защищённому соединению и хранится только в виде хэша.
+    </div>
   </AppModal>
 </template>
+
+<style scoped>
+/* Honeypot: поле невидимо для пользователя, но доступно ботам. */
+.hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+textarea.input {
+  resize: vertical;
+  min-height: 120px;
+}
+</style>

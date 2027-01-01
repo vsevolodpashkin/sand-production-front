@@ -25,9 +25,9 @@ const year = new Date().getFullYear()
 /* ---------------------------------------------------------------------- */
 
 const authOpen = ref(false)
-const authTab = ref<'login' | 'register'>('login')
+const authTab = ref<'login' | 'application'>('login')
 
-function openAuth(tab: 'login' | 'register' = 'login'): void {
+function openAuth(tab: 'login' | 'application' = 'login'): void {
   if (auth.isAuthenticated) {
     router.push({ name: 'section', params: { section: 'filters' } })
     return
@@ -39,10 +39,15 @@ function openAuth(tab: 'login' | 'register' = 'login'): void {
 watch(
   () => route.query.auth,
   (value) => {
-    if (value === 'login' || value === 'register') openAuth(value)
+    if (value === 'login' || value === 'application') openAuth(value)
   },
   { immediate: true }
 )
+
+// Сессия определяется сервером: проверяем её при открытии страницы.
+onMounted(() => {
+  void auth.bootstrap()
+})
 
 /* ---------------------------------------------------------------------- */
 /* Шапка и навигация                                                       */
@@ -273,7 +278,7 @@ onBeforeUnmount(() => {
           class="btn btn-primary"
           :to="{ name: 'section', params: { section: 'filters' } }"
         >
-          <span class="avatar avatar--sm">{{ initials(auth.session?.login) }}</span>
+          <span class="avatar avatar--sm">{{ initials(auth.user?.login) }}</span>
           <span class="hide-xs">Перейти в кабинет</span>
           <span class="show-xs">Кабинет</span>
           <span data-icon="arrow-right"><AppIcon name="arrow-right" /></span>
@@ -321,7 +326,7 @@ onBeforeUnmount(() => {
           </div>
           <p class="hero__hint">
             <AppIcon name="lock" :size="15" />
-            Доступ по логину и паролю · демо-вход в один клик
+            Доступ по логину и паролю · заявка на доступ за минуту
           </p>
         </div>
 
@@ -885,7 +890,7 @@ onBeforeUnmount(() => {
                 Войти
                 <AppIcon name="arrow-right" />
               </button>
-              <button class="btn btn-secondary btn-lg" type="button" @click="openAuth('register')">
+              <button class="btn btn-secondary btn-lg" type="button" @click="openAuth('application')">
                 Создать учётную запись
               </button>
             </template>
@@ -925,6 +930,10 @@ onBeforeUnmount(() => {
         <h4>Документация</h4>
         <a :href="`${docsBase}/architecture.md`" target="_blank" rel="noopener">Архитектура</a>
         <a :href="`${docsBase}/openapi.yaml`" target="_blank" rel="noopener">OpenAPI</a>
+      </nav>
+      <nav class="site-footer__col" aria-label="Правовая информация">
+        <h4>Документы</h4>
+        <RouterLink :to="{ name: 'privacy' }">Политика обработки персональных данных</RouterLink>
       </nav>
       <div class="site-footer__col">
         <h4>Стек</h4>

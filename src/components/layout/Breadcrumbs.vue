@@ -13,6 +13,13 @@ const section = computed(() => sectionById(String(route.params.section)) ?? sect
 const projectId = computed(() => (route.params.projectId ? Number(route.params.projectId) : null))
 const project = computed(() => (projectId.value ? projects.projectById(projectId.value) : undefined))
 
+/** Страницы вне дерева разделов: профиль и администрирование. */
+const standaloneTitle = computed(() => {
+  if (route.name === 'profile') return 'Профиль'
+  if (route.name === 'admin') return 'Администрирование'
+  return null
+})
+
 const runId = computed(() => (route.params.runId ? Number(route.params.runId) : null))
 const run = computed(() =>
   projectId.value && runId.value
@@ -25,7 +32,8 @@ const run = computed(() =>
   <nav class="crumbs" aria-label="Хлебные крошки">
     <RouterLink :to="{ name: 'section', params: { section: DEFAULT_SECTION } }">Моделирование</RouterLink>
     <span class="sep">/</span>
-    <template v-if="project">
+    <span v-if="standaloneTitle" class="current">{{ standaloneTitle }}</span>
+    <template v-else-if="project">
       <RouterLink :to="{ name: 'section', params: { section: section.id } }">{{ section.name }}</RouterLink>
       <span class="sep">/</span>
       <RouterLink :to="{ name: 'project', params: { section: section.id, projectId: project.id } }">

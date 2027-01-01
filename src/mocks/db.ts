@@ -13,6 +13,7 @@ import type {
   FiltrationSnapshot,
   IntegratedRun,
   IntegratedSnapshot,
+  UserRole,
   Well,
   WellboreFillingParams
 } from '@/api/types'
@@ -20,8 +21,10 @@ import type {
 export interface MockUser {
   login: string
   password: string
-  name: string
-  role: string
+  email: string
+  role: UserRole
+  /** Неактивированная учётная запись, созданная администратором. */
+  status?: 'ACTIVE' | 'PENDING_EMAIL'
 }
 
 export interface MockDb {
@@ -45,7 +48,7 @@ function seed(): MockDb {
     // Расчёты геомеханики в фикстурах отсутствуют — создаются через интерфейс.
     failureCalculations: [],
     failureSnapshots: {},
-    users: [{ login: 'engineer', password: 'engineer', name: 'Инженер', role: 'Инженер' }]
+    users: [{ login: 'engineer', password: 'engineer', email: 'engineer@example.com', role: 'USER' }]
   }
 }
 
